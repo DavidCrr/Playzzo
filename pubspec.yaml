@@ -49,6 +49,12 @@ dev_dependencies:
   # rules and activating additional ones.
   flutter_lints: ^6.0.0
 
+# Fixa versões que não exigem o recurso experimental "native assets"
+# (as mais novas usam objective_c/jni e quebram o `flutter run`).
+dependency_overrides:
+  path_provider_foundation: 2.4.1
+  path_provider_android: 2.2.17
+
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec
 
