@@ -1,9 +1,7 @@
 import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
 import '../models/resultado_jogo.dart';
-import '../models/setup_jogo_impostor_model.dart';
 import 'tela_ranking.dart';
 
 const Color _azulPrimario = Color(0xFF1A4B9F);
@@ -24,7 +22,18 @@ enum FaseJogo {
 
 /// Tela de Gameplay Oficial do jogo **Impostor** (Passe & Jogue).
 class TelaJogoImpostor extends StatefulWidget {
-  const TelaJogoImpostor({super.key});
+  final List<String> participantes;
+  final String tema;
+  final int rodadas;
+  final String? prenda;
+
+  const TelaJogoImpostor({
+    super.key,
+    this.participantes = const ['Ana Julia', 'Marcos PP', 'Marcos V.', 'David', 'Paulo'],
+    this.tema = 'Cenários e Lugares',
+    this.rodadas = 1,
+    this.prenda,
+  });
 
   @override
   State<TelaJogoImpostor> createState() => _TelaJogoImpostorState();
@@ -48,29 +57,30 @@ class _TelaJogoImpostorState extends State<TelaJogoImpostor> {
   bool _sorteioFinalizado = false;
   int _indiceAnimacaoSorteio = 0;
 
-  // Banco de palavras local por tema (com fallback resiliente até plugar no Supabase)
+  // Banco de palavras local por tema (alinhado com GameConfigScreen)
   final Map<String, List<String>> _bancoPalavras = {
-    'Objetos': ['Bicicleta', 'Celular', 'Relógio', 'Câmera', 'Guitarra', 'Óculos', 'Mochila', 'Guarda-chuva'],
-    'Lugares': ['Praia', 'Cinema', 'Hospital', 'Aeroporto', 'Estádio', 'Biblioteca', 'Museu', 'Parque'],
-    'Profissões': ['Médico', 'Bombeiro', 'Astronauta', 'Professor', 'Cozinheiro', 'Policial', 'Pintor', 'Advogado'],
+    'Cenários e Lugares': ['Praia', 'Cinema', 'Hospital', 'Aeroporto', 'Estádio', 'Biblioteca', 'Museu', 'Parque'],
+    'Comidas Típicas': ['Feijoada', 'Churrasco', 'Pão de Queijo', 'Acarajé', 'Brigadeiro', 'Pastel', 'Coxinha', 'Açaí'],
+    'Objetos de Festa': ['Balão', 'Confete', 'Bolo', 'Microfone', 'Caixa de Som', 'Vela', 'Copo', 'Chapéu'],
+    'Esportes e Lazer': ['Futebol', 'Vôlei', 'Natação', 'Surf', 'Skate', 'Basquete', 'Ciclismo', 'Tênis'],
   };
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _iniciarPartida());
+    _iniciarPartida();
   }
 
   void _iniciarPartida() {
-    final setup = Provider.of<SetupState>(context, listen: false);
-    final listaJogadores = setup.jogadores;
+    final listaJogadores = widget.participantes;
 
     // 1. Sorteia aleatoriamente quem será o Impostor
     final random = Random();
     _indiceImpostor = random.nextInt(listaJogadores.isNotEmpty ? listaJogadores.length : 1);
 
     // 2. Sorteia a palavra secreta com base no tema escolhido
-    final palavrasDoTema = _bancoPalavras[setup.temaSelecionado] ?? _bancoPalavras['Objetos']!;
+    final palavrasDoTema =
+        _bancoPalavras[widget.tema] ?? _bancoPalavras['Cenários e Lugares']!;
     _palavraSecreta = palavrasDoTema[random.nextInt(palavrasDoTema.length)];
 
     // 3. Sorteia quem começa as pistas (nunca o impostor)
@@ -80,16 +90,14 @@ class _TelaJogoImpostorState extends State<TelaJogoImpostor> {
       ..shuffle(random);
     _indiceQuemComeca = candidatos.isNotEmpty ? candidatos.first : 0;
 
-    setState(() {
-      _indiceJogadorAtual = 0;
-      _identidadeRevelada = false;
-      _faseAtual = FaseJogo.distribuicao;
-      _jogadorAcusadoIndex = null;
-      _votacaoFinalizada = false;
-      _sorteioEmAndamento = false;
-      _sorteioFinalizado = false;
-      _indiceAnimacaoSorteio = 0;
-    });
+    _indiceJogadorAtual = 0;
+    _identidadeRevelada = false;
+    _faseAtual = FaseJogo.distribuicao;
+    _jogadorAcusadoIndex = null;
+    _votacaoFinalizada = false;
+    _sorteioEmAndamento = false;
+    _sorteioFinalizado = false;
+    _indiceAnimacaoSorteio = 0;
   }
 
   bool get _jogadorAtualEImpostor => _indiceJogadorAtual == _indiceImpostor;
@@ -115,8 +123,8 @@ class _TelaJogoImpostorState extends State<TelaJogoImpostor> {
     }
   }
 
-  void _concluirVotacaoEExibirRanking(SetupState setup) {
-    final listaJogadores = setup.jogadores;
+  void _concluirVotacaoEExibirRanking() {
+    final listaJogadores = widget.participantes;
     final bool acertaramOImpostor = _jogadorAcusadoIndex == _indiceImpostor;
     final impostor = listaJogadores[_indiceImpostor];
 
@@ -124,13 +132,13 @@ class _TelaJogoImpostorState extends State<TelaJogoImpostor> {
     final List<JogadorPontuacao> rankingFinal = [];
 
     for (int i = 0; i < listaJogadores.length; i++) {
-      final p = listaJogadores[i];
+      final nomeJogador = listaJogadores[i];
       if (i == _indiceImpostor) {
         // Pontuação do impostor
         final pontos = acertaramOImpostor ? 0 : 300;
         final detalhe = acertaramOImpostor ? 'Impostor (Descoberto)' : 'Impostor (Enganou a mesa!)';
         rankingFinal.add(JogadorPontuacao(
-          nome: p.name,
+          nome: nomeJogador,
           pontos: pontos,
           detalhe: detalhe,
           destaqueVencedor: !acertaramOImpostor,
@@ -140,7 +148,7 @@ class _TelaJogoImpostorState extends State<TelaJogoImpostor> {
         final pontos = acertaramOImpostor ? 150 : 50;
         final detalhe = acertaramOImpostor ? 'Jogador(a) (Venceu)' : 'Jogador(a) (Enganado)';
         rankingFinal.add(JogadorPontuacao(
-          nome: p.name,
+          nome: nomeJogador,
           pontos: pontos,
           detalhe: detalhe,
           destaqueVencedor: acertaramOImpostor,
@@ -155,13 +163,20 @@ class _TelaJogoImpostorState extends State<TelaJogoImpostor> {
         builder: (context) => TelaRanking(
           resultado: ResultadoPartida(
             nomeJogo: 'Impostor',
-            prenda: setup.desafioAtivo ? setup.penalidade : null,
-            nomePerdedorPrenda: acertaramOImpostor ? impostor.name : 'Mesa',
+            prenda: widget.prenda,
+            nomePerdedorPrenda: acertaramOImpostor ? impostor : 'Mesa',
             ranking: rankingFinal,
             onJogarNovamente: () {
               Navigator.pushReplacement(
                 context,
-                MaterialPageRoute(builder: (context) => const TelaJogoImpostor()),
+                MaterialPageRoute(
+                  builder: (context) => TelaJogoImpostor(
+                    participantes: widget.participantes,
+                    tema: widget.tema,
+                    rodadas: widget.rodadas,
+                    prenda: widget.prenda,
+                  ),
+                ),
               );
             },
             onVoltarMenu: () {
@@ -175,8 +190,7 @@ class _TelaJogoImpostorState extends State<TelaJogoImpostor> {
 
   @override
   Widget build(BuildContext context) {
-    final setup = Provider.of<SetupState>(context);
-    final listaJogadores = setup.jogadores;
+    final listaJogadores = widget.participantes;
 
     return Scaffold(
       backgroundColor: Colors.white,
@@ -213,33 +227,33 @@ class _TelaJogoImpostorState extends State<TelaJogoImpostor> {
       body: SafeArea(
         child: AnimatedSwitcher(
           duration: const Duration(milliseconds: 300),
-          child: _construirCorpoFase(setup, listaJogadores),
+          child: _construirCorpoFase(listaJogadores),
         ),
       ),
     );
   }
 
-  Widget _construirCorpoFase(SetupState setup, List<Player> listaJogadores) {
+  Widget _construirCorpoFase(List<String> listaJogadores) {
     switch (_faseAtual) {
       case FaseJogo.distribuicao:
-        return _telaDistribuicao(setup, listaJogadores);
+        return _telaDistribuicao(listaJogadores);
       case FaseJogo.discussao:
-        return _telaDiscussao(setup, listaJogadores);
+        return _telaDiscussao(listaJogadores);
       case FaseJogo.votacao:
-        return _telaVotacao(setup, listaJogadores);
+        return _telaVotacao(listaJogadores);
     }
   }
 
   // =========================================================================
   // FASE 1: DISTRIBUIÇÃO SECRETA (Passe & Jogue)
   // =========================================================================
-  Widget _telaDistribuicao(SetupState setup, List<Player> listaJogadores) {
+  Widget _telaDistribuicao(List<String> listaJogadores) {
     if (listaJogadores.isEmpty) return const SizedBox();
 
     final jogadorAtual = listaJogadores[_indiceJogadorAtual];
     final total = listaJogadores.length;
     final bool eOUltimo = _indiceJogadorAtual == total - 1;
-    final proximoNome = !eOUltimo ? listaJogadores[_indiceJogadorAtual + 1].name : null;
+    final proximoNome = !eOUltimo ? listaJogadores[_indiceJogadorAtual + 1] : null;
 
     return SingleChildScrollView(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
@@ -350,7 +364,7 @@ class _TelaJogoImpostorState extends State<TelaJogoImpostor> {
     );
   }
 
-  Widget _cardPasseCelular(Player jogador) {
+  Widget _cardPasseCelular(String jogador) {
     return Container(
       key: const ValueKey('card_passe'),
       padding: const EdgeInsets.all(24),
@@ -400,7 +414,7 @@ class _TelaJogoImpostorState extends State<TelaJogoImpostor> {
 
           // Nome do jogador em destaque
           Text(
-            jogador.name,
+            jogador,
             style: const TextStyle(
               color: _azulEscuro,
               fontSize: 28,
@@ -483,7 +497,7 @@ class _TelaJogoImpostorState extends State<TelaJogoImpostor> {
     );
   }
 
-  Widget _cardConfidencialRevelado(Player jogador) {
+  Widget _cardConfidencialRevelado(String jogador) {
     final bool eImpostor = _jogadorAtualEImpostor;
 
     return Container(
@@ -617,7 +631,7 @@ class _TelaJogoImpostorState extends State<TelaJogoImpostor> {
   // =========================================================================
   // FASE 2: DEBATE E PISTAS NA MESA
   // =========================================================================
-  Widget _telaDiscussao(SetupState setup, List<Player> listaJogadores) {
+  Widget _telaDiscussao(List<String> listaJogadores) {
     return SingleChildScrollView(
       padding: const EdgeInsets.all(20),
       child: Column(
@@ -634,8 +648,8 @@ class _TelaJogoImpostorState extends State<TelaJogoImpostor> {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceAround,
               children: [
-                _infoBadge('Tema', setup.temaSelecionado),
-                _infoBadge('Rodadas', '${setup.rodadasSelecionadas} volta(s)'),
+                _infoBadge('Tema', widget.tema),
+                _infoBadge('Rodadas', '${widget.rodadas} volta(s)'),
               ],
             ),
           ),
@@ -709,7 +723,7 @@ class _TelaJogoImpostorState extends State<TelaJogoImpostor> {
   }
 
   /// Card inicial: botão para disparar o sorteio
-  Widget _cardBotaoSortear(List<Player> jogadores) {
+  Widget _cardBotaoSortear(List<String> jogadores) {
     return Container(
       key: const ValueKey('btn_sortear'),
       padding: const EdgeInsets.all(24),
@@ -756,8 +770,8 @@ class _TelaJogoImpostorState extends State<TelaJogoImpostor> {
   }
 
   /// Card com nomes ciclando (efeito roleta desacelerando)
-  Widget _cardAnimacaoSorteio(List<Player> jogadores) {
-    final nomeAtual = jogadores.isNotEmpty ? jogadores[_indiceAnimacaoSorteio % jogadores.length].name : '';
+  Widget _cardAnimacaoSorteio(List<String> jogadores) {
+    final nomeAtual = jogadores.isNotEmpty ? jogadores[_indiceAnimacaoSorteio % jogadores.length] : '';
     return Container(
       key: const ValueKey('anim_sorteio'),
       padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
@@ -801,8 +815,8 @@ class _TelaJogoImpostorState extends State<TelaJogoImpostor> {
   }
 
   /// Card final com o resultado do sorteio
-  Widget _cardResultadoSorteio(List<Player> jogadores) {
-    final nome = jogadores.isNotEmpty ? jogadores[_indiceQuemComeca].name : '';
+  Widget _cardResultadoSorteio(List<String> jogadores) {
+    final nome = jogadores.isNotEmpty ? jogadores[_indiceQuemComeca] : '';
     return Container(
       key: const ValueKey('resultado_sorteio'),
       padding: const EdgeInsets.all(24),
@@ -848,7 +862,7 @@ class _TelaJogoImpostorState extends State<TelaJogoImpostor> {
   }
 
   /// Lógica da animação de roleta com desaceleração progressiva
-  void _iniciarAnimacaoSorteio(List<Player> jogadores) {
+  void _iniciarAnimacaoSorteio(List<String> jogadores) {
     if (jogadores.isEmpty) return;
 
     // Delays crescentes simulam a roleta desacelerando
@@ -891,7 +905,7 @@ class _TelaJogoImpostorState extends State<TelaJogoImpostor> {
   // =========================================================================
   // FASE 3: VOTAÇÃO E ACUSAÇÃO
   // =========================================================================
-  Widget _telaVotacao(SetupState setup, List<Player> listaJogadores) {
+  Widget _telaVotacao(List<String> listaJogadores) {
     final bool eImpostorAcertado = _jogadorAcusadoIndex == _indiceImpostor;
 
     return SingleChildScrollView(
@@ -929,7 +943,7 @@ class _TelaJogoImpostorState extends State<TelaJogoImpostor> {
               final bool selecionado = _jogadorAcusadoIndex == index;
 
               return ChoiceChip(
-                label: Text(jogador.name),
+                label: Text(jogador),
                 selected: selecionado,
                 selectedColor: _azulPrimario,
                 backgroundColor: _fundoCampo,
@@ -981,7 +995,7 @@ class _TelaJogoImpostorState extends State<TelaJogoImpostor> {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    'O verdadeiro impostor era: ${listaJogadores[_indiceImpostor].name}',
+                    'O verdadeiro impostor era: ${listaJogadores[_indiceImpostor]}',
                     style: const TextStyle(
                       color: _azulEscuro,
                       fontWeight: FontWeight.bold,
@@ -1025,7 +1039,7 @@ class _TelaJogoImpostorState extends State<TelaJogoImpostor> {
             SizedBox(
               height: 56,
               child: ElevatedButton.icon(
-                onPressed: () => _concluirVotacaoEExibirRanking(setup),
+                onPressed: _concluirVotacaoEExibirRanking,
                 style: ElevatedButton.styleFrom(
                   backgroundColor: _azulPrimario,
                   foregroundColor: Colors.white,

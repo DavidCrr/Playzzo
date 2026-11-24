@@ -4,9 +4,7 @@ import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:provider/provider.dart';
 import '../models/resultado_jogo.dart';
-import '../models/setup_jogo_impostor_model.dart';
 import 'tela_ranking.dart';
 
 const Color _azulPrimario = Color(0xFF1A4B9F);
@@ -26,7 +24,18 @@ enum FaseBomba {
 
 /// Tela de Gameplay do jogo **Bomba Relógio** (Passe & Jogue).
 class TelaJogoBomba extends StatefulWidget {
-  const TelaJogoBomba({super.key});
+  final List<String> participantes;
+  final String tema;
+  final int rodadas;
+  final String? prenda;
+
+  const TelaJogoBomba({
+    super.key,
+    this.participantes = const ['Ana Julia', 'Marcos PP', 'Marcos V.', 'David', 'Paulo'],
+    this.tema = 'Fatos do Cotidiano',
+    this.rodadas = 5,
+    this.prenda,
+  });
 
   @override
   State<TelaJogoBomba> createState() => _TelaJogoBombaState();
@@ -52,23 +61,50 @@ class _TelaJogoBombaState extends State<TelaJogoBomba> with WidgetsBindingObserv
   bool _somLigado = true;
   bool _batidaTic = true; // Alterna tic/tac e o pulso da bomba
   late List<int> _explosoes; // Quantas vezes cada jogador explodiu
+  late List<String> _categorias;
 
-  // Banco local de categorias (até integrar com o Supabase)
-  final List<String> _categorias = [
-    'Coisas da geladeira',
-    'Marcas de carro',
-    'Frutas',
-    'Animais',
-    'Times de futebol',
-    'Países',
-    'Profissões',
-    'Coisas da praia',
-    'Comidas de festa',
-    'Objetos da escola',
-    'Cantores e bandas',
-    'Partes do corpo',
-  ];
+  // Banco local de categorias por tema (alinhado com GameConfigScreen)
+  static const Map<String, List<String>> _bancoCategorias = {
+    'Palavras com Letra Sorteada': [
+      'Palavras com a letra A',
+      'Palavras com a letra B',
+      'Palavras com a letra C',
+      'Palavras com a letra M',
+      'Palavras com a letra P',
+      'Palavras com a letra S',
+      'Palavras com a letra R',
+      'Palavras com a letra T',
+    ],
+    'Coisas que Cabem na Mochila': [
+      'Objetos da escola',
+      'Coisas que cabem na mochila',
+      'Coisas de viagem',
+      'Itens de academia',
+      'Coisas que levamos para a praia',
+      'Coisas que cabem no bolso',
+    ],
+    'Marcas e Jogos': [
+      'Marcas de carro',
+      'Jogos de videogame',
+      'Marcas de celular',
+      'Marcas de comida ou bebida',
+      'Aplicativos de celular',
+      'Times de futebol',
+      'Marcas de roupa ou tênis',
+    ],
+    'Fatos do Cotidiano': [
+      'Coisas da geladeira',
+      'Frutas',
+      'Animais',
+      'Países',
+      'Profissões',
+      'Comidas de festa',
+      'Partes do corpo',
+      'Cantores e bandas',
+    ],
+  };
 
+  List<String> get _jogadores => widget.participantes;
   String get _categoriaAtual => _categorias[(_rodadaAtual - 1) % _categorias.length];
 
   @override
@@ -76,12 +112,13 @@ class _TelaJogoBombaState extends State<TelaJogoBomba> with WidgetsBindingObserv
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     if (!kIsWeb) _somTic.setPlayerMode(PlayerMode.lowLatency);
-    _categorias.shuffle(_random);
 
-    final jogadores = Provider.of<SetupState>(context, listen: false).jogadores;
-    final indiceAnfitriao = jogadores.indexWhere((p) => p.isHost);
-    _explosoes = List.filled(jogadores.length, 0);
-    _indiceAtual = indiceAnfitriao >= 0 ? indiceAnfitriao : 0;
+    _categorias = List<String>.from(
+      _bancoCategorias[widget.tema] ?? _bancoCategorias['Fatos do Cotidiano']!,
+    )..shuffle(_random);
+
+    _explosoes = List.filled(_jogadores.length, 0);
+    _indiceAtual = 0;
   }
 
   @override
@@ -170,9 +207,9 @@ class _TelaJogoBombaState extends State<TelaJogoBomba> with WidgetsBindingObserv
   }
 
   /// Quem explodiu começa a próxima rodada (o índice atual não muda)
-  void _proximaRodada(SetupState setup) {
-    if (_rodadaAtual >= setup.rodadasSelecionadas) {
-      _irParaRanking(setup);
+  void _proximaRodada() {
+    if (_rodadaAtual >= widget.rodadas) {
+      _irParaRanking();
       return;
     }
     _somExplosao.stop();
@@ -182,16 +219,15 @@ class _TelaJogoBombaState extends State<TelaJogoBomba> with WidgetsBindingObserv
     });
   }
 
-  void _irParaRanking(SetupState setup) {
-    final jogadores = setup.jogadores;
-    final totalRodadas = setup.rodadasSelecionadas;
+  void _irParaRanking() {
+    final totalRodadas = widget.rodadas;
     final menosExplosoes = _explosoes.reduce(min);
     final indicePerdedor = _explosoes.indexOf(_explosoes.reduce(max));
 
     final ranking = [
-      for (int i = 0; i < jogadores.length; i++)
+      for (int i = 0; i < _jogadores.length; i++)
         JogadorPontuacao(
-          nome: jogadores[i].name,
+          nome: _jogadores[i],
           pontos: (totalRodadas - _explosoes[i]) * 100,
           detalhe: _explosoes[i] == 0 ? 'Nunca explodiu' : 'Explodiu ${_explosoes[i]}x',
           destaqueVencedor: _explosoes[i] == menosExplosoes,
@@ -204,13 +240,20 @@ class _TelaJogoBombaState extends State<TelaJogoBomba> with WidgetsBindingObserv
         builder: (context) => TelaRanking(
           resultado: ResultadoPartida(
             nomeJogo: 'Bomba Relógio',
-            prenda: setup.desafioAtivo ? setup.penalidade : null,
-            nomePerdedorPrenda: jogadores[indicePerdedor].name,
+            prenda: widget.prenda,
+            nomePerdedorPrenda: _jogadores[indicePerdedor],
             ranking: ranking,
             onJogarNovamente: () {
               Navigator.pushReplacement(
                 context,
-                MaterialPageRoute(builder: (context) => const TelaJogoBomba()),
+                MaterialPageRoute(
+                  builder: (context) => TelaJogoBomba(
+                    participantes: widget.participantes,
+                    tema: widget.tema,
+                    rodadas: widget.rodadas,
+                    prenda: widget.prenda,
+                  ),
+                ),
               );
             },
             onVoltarMenu: () {
@@ -227,9 +270,6 @@ class _TelaJogoBombaState extends State<TelaJogoBomba> with WidgetsBindingObserv
   // =========================================================================
   @override
   Widget build(BuildContext context) {
-    final setup = Provider.of<SetupState>(context);
-    final jogadores = setup.jogadores;
-
     return Scaffold(
       backgroundColor: Colors.white,
       appBar: AppBar(
@@ -267,19 +307,19 @@ class _TelaJogoBombaState extends State<TelaJogoBomba> with WidgetsBindingObserv
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Center(child: _chipRodada(setup.rodadasSelecionadas)),
+              Center(child: _chipRodada(widget.rodadas)),
               const SizedBox(height: 16),
-              _cardJogadorAtual(jogadores),
+              _cardJogadorAtual(),
               const SizedBox(height: 28),
               _bomba(),
               const SizedBox(height: 28),
               _cardCategoria(),
               const SizedBox(height: 16),
               if (_fase != FaseBomba.explodiu) ...[
-                _filaPassagem(jogadores),
+                _filaPassagem(),
                 const SizedBox(height: 24),
               ],
-              ..._botoes(setup, jogadores),
+              ..._botoes(),
             ],
           ),
         ),
@@ -307,7 +347,7 @@ class _TelaJogoBombaState extends State<TelaJogoBomba> with WidgetsBindingObserv
     );
   }
 
-  Widget _cardJogadorAtual(List<Player> jogadores) {
+  Widget _cardJogadorAtual() {
     final explodiu = _fase == FaseBomba.explodiu;
     final rotulo = switch (_fase) {
       FaseBomba.pronto => 'COMEÇA COM',
@@ -335,7 +375,7 @@ class _TelaJogoBombaState extends State<TelaJogoBomba> with WidgetsBindingObserv
           ),
           const SizedBox(height: 4),
           Text(
-            jogadores[_indiceAtual].name,
+            _jogadores[_indiceAtual],
             style: const TextStyle(color: _azulEscuro, fontSize: 28, fontWeight: FontWeight.w900),
           ),
         ],
@@ -422,15 +462,15 @@ class _TelaJogoBombaState extends State<TelaJogoBomba> with WidgetsBindingObserv
   }
 
   /// Fila horizontal começando por quem está com a bomba
-  Widget _filaPassagem(List<Player> jogadores) {
+  Widget _filaPassagem() {
     return SizedBox(
       height: 40,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
-        itemCount: jogadores.length,
+        itemCount: _jogadores.length,
         separatorBuilder: (context, index) => const Icon(Icons.chevron_right, color: _azulClaro),
         itemBuilder: (context, posicao) {
-          final indice = (_indiceAtual + posicao) % jogadores.length;
+          final indice = (_indiceAtual + posicao) % _jogadores.length;
           final atual = posicao == 0;
           final proximo = posicao == 1;
           return Container(
@@ -442,7 +482,7 @@ class _TelaJogoBombaState extends State<TelaJogoBomba> with WidgetsBindingObserv
               border: Border.all(color: atual ? _rosa : (proximo ? _azulClaro : _borda)),
             ),
             child: Text(
-              jogadores[indice].name,
+              _jogadores[indice],
               style: TextStyle(
                 color: atual || proximo ? _azulEscuro : _cinzaTexto,
                 fontWeight: atual || proximo ? FontWeight.bold : FontWeight.w500,
@@ -455,7 +495,7 @@ class _TelaJogoBombaState extends State<TelaJogoBomba> with WidgetsBindingObserv
     );
   }
 
-  List<Widget> _botoes(SetupState setup, List<Player> jogadores) {
+  List<Widget> _botoes() {
     final estiloBotao = ElevatedButton.styleFrom(
       backgroundColor: _azulPrimario,
       foregroundColor: Colors.white,
@@ -479,12 +519,12 @@ class _TelaJogoBombaState extends State<TelaJogoBomba> with WidgetsBindingObserv
         ];
 
       case FaseBomba.contando:
-        final proximo = jogadores[(_indiceAtual + 1) % jogadores.length].name;
+        final proximo = _jogadores[(_indiceAtual + 1) % _jogadores.length];
         return [
           SizedBox(
             height: 70,
             child: ElevatedButton(
-              onPressed: _pausado ? null : () => _passarBomba(jogadores.length),
+              onPressed: _pausado ? null : () => _passarBomba(_jogadores.length),
               style: estiloBotao,
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
@@ -512,12 +552,12 @@ class _TelaJogoBombaState extends State<TelaJogoBomba> with WidgetsBindingObserv
         ];
 
       case FaseBomba.explodiu:
-        final ultimaRodada = _rodadaAtual >= setup.rodadasSelecionadas;
+        final ultimaRodada = _rodadaAtual >= widget.rodadas;
         return [
           SizedBox(
             height: 56,
             child: ElevatedButton.icon(
-              onPressed: () => _proximaRodada(setup),
+              onPressed: _proximaRodada,
               style: estiloBotao,
               icon: Icon(ultimaRodada ? Icons.emoji_events : Icons.replay),
               label: Text(ultimaRodada ? 'Ver Pódio' : 'Próxima Rodada', style: estiloTexto),
