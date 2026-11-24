@@ -27,6 +27,7 @@ dev_dependencies:
 dependency_overrides:
   path_provider_foundation: 2.4.1
   path_provider_android: 2.2.17
+  shared_preferences_foundation: 2.5.7
 
 flutter:
   uses-material-design: true
