@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
-import 'tela_game_quem_sou_eu.dart';
 import 'tela_jogo_bomba.dart';
 import 'tela_jogo_impostor.dart';
 
@@ -239,10 +238,6 @@ class _GameConfigScreenState extends State<GameConfigScreen> {
       case 'Mímica':
         break;
       case 'Quem Sou Eu?':
-        Navigator.push(
-          context,
-          MaterialPageRoute(builder: (context) => const TelaQuemSouEu()),
-        );
         break;
       case 'O Impostor':
         Navigator.push(
