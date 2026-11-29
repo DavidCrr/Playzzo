@@ -221,27 +221,6 @@ class _TelaPerfilState extends State<TelaPerfil> {
                   },
                   child: const Text('Sair da conta'),
                 ),
-                const SizedBox(height: 12),
-                OutlinedButton(
-                  onPressed: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      // Teste até a configuração do colega abrir o jogo.
-                      // O primeiro nome é o anfitrião (usuário logado).
-                      builder: (context) => TelaQuemSouEu(
-                        participantes: [
-                          AuthService.usuarioAtual?.nome ?? 'Anfitrião',
-                          'Jogador 2',
-                          'Jogador 3',
-                        ],
-                        tempoSelecionado: 'Médio - 60 seg',
-                        tema: 'Personagens',
-                        limiteRodadas: 5,
-                      ),
-                    ),
-                  ),
-                  child: const Text('Testar: Quem Sou Eu'),
-                ),
                 const SizedBox(height: 10),
                 OutlinedButton.icon(
                   onPressed: () => Navigator.push(
