@@ -1,9 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:playzzo/services/auth_service.dart';
 import 'tela_alterar_senha.dart';
-import 'tela_game_quem_sou_eu.dart';
-import 'tela_jogo_impostor.dart';
-import 'tela_jogo_bomba.dart';
 import 'tela_login.dart';
 
 const Color _azulPrimario = Color(0xFF1A4B9F);
@@ -221,26 +218,6 @@ class _TelaPerfilState extends State<TelaPerfil> {
                     }
                   },
                   child: const Text('Sair da conta'),
-                ),
-                const SizedBox(height: 10),
-                OutlinedButton.icon(
-                  onPressed: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                        builder: (context) => const TelaJogoImpostor()),
-                  ),
-                  icon: const Icon(Icons.theater_comedy),
-                  label: const Text('Testar: Jogo Impostor'),
-                ),
-                const SizedBox(height: 10),
-                OutlinedButton.icon(
-                  onPressed: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                        builder: (context) => const TelaJogoBomba()),
-                  ),
-                  icon: const Icon(Icons.timer),
-                  label: const Text('Testar: Bomba Relógio'),
                 ),
               ],
             ),
