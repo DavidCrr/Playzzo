@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'tela_jogo_bomba.dart';
+import 'tela_jogo_impostor.dart';
 import 'tela_jogo_mimica.dart';
 import 'tela_game_quem_sou_eu.dart';
 
@@ -44,10 +46,13 @@ class _GameConfigScreenState extends State<GameConfigScreen> {
   bool _carregandoTemas = true;
   String? _erroTemas;
 
-  bool get _usaTempo => widget.gameTitle != 'O Impostor';
+  bool get _usaTempo =>
+      widget.gameTitle != 'O Impostor' && widget.gameTitle != 'Bomba Relógio';
 
   bool get _usaLimiteRodadas =>
-      widget.gameTitle == 'Mímica' || widget.gameTitle == 'Quem Sou Eu?';
+      widget.gameTitle == 'Mímica' ||
+      widget.gameTitle == 'Quem Sou Eu?' ||
+      widget.gameTitle == 'Bomba Relógio';
 
   int get _minimoJogadores {
     switch (widget.gameTitle) {
@@ -344,8 +349,29 @@ class _GameConfigScreenState extends State<GameConfigScreen> {
         );
         break;
       case 'O Impostor':
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (context) => TelaJogoImpostor(
+              participantes: List<String>.from(_participantes),
+              tema: _temaNomeSelecionado,
+              temaId: _temaIdSelecionado,
+            ),
+          ),
+        );
         break;
       case 'Bomba Relógio':
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (context) => TelaJogoBomba(
+              participantes: List<String>.from(_participantes),
+              tema: _temaNomeSelecionado,
+              temaId: _temaIdSelecionado,
+              limiteRodadas: _limiteRodadas,
+            ),
+          ),
+        );
         break;
     }
   }

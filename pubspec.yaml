@@ -11,10 +11,10 @@ dependencies:
   flutter:
     sdk: flutter
 
-  provider: ^6.0.5
   cupertino_icons: ^1.0.8
   flutter_svg: ^2.4.0
   supabase_flutter: ^2.18.3
+  audioplayers: ^6.8.1
 
 dev_dependencies:
   flutter_test:
@@ -22,8 +22,16 @@ dev_dependencies:
 
   flutter_lints: ^6.0.0
 
+# Fixa versões que não exigem o recurso experimental "native assets"
+# (as mais novas usam objective_c/jni e quebram o `flutter run`).
+dependency_overrides:
+  path_provider_foundation: 2.4.1
+  path_provider_android: 2.2.17
+  shared_preferences_foundation: 2.5.7
+
 flutter:
   uses-material-design: true
 
   assets:
     - assets/icons/
+    - assets/sons/
