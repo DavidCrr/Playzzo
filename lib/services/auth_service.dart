@@ -1,4 +1,4 @@
-
+import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:playzzo/models/usuario.dart';
 
@@ -13,6 +13,7 @@ class AuthService {
   static Usuario? usuarioAtual;
   //Traduz os erros do supabase
   static ErroApi _erro(Object e) {
+    debugPrint('ERRO SUPABASE: $e'); // mostra o erro real no console
     if (e is ErroApi) return e;
 
     if (e is AuthException) {
@@ -24,13 +25,19 @@ class AuthService {
         return ErroApi('Este e-mail já está cadastrado.');
       }
       if (msg.contains('password should be')) {
-        return ErroApi('Senha fraca: use no mínimo 6 caracteres.');
+        return ErroApi('Senha fraca: use no mínimo 8 caracteres.');
       }
       if (msg.contains('different from the old')) {
         return ErroApi('A nova senha deve ser diferente da atual.');
       }
       if (msg.contains('email not confirmed')) {
         return ErroApi('Confirme seu e-mail antes de entrar.');
+      }
+      if (msg.contains('token')) {
+        return ErroApi('Código inválido ou expirado.');
+      }
+      if (msg.contains('rate limit') || msg.contains('security purposes')) {
+        return ErroApi('Muitas tentativas. Aguarde alguns minutos e tente de novo.');
       }
       return ErroApi(e.message);
     }
@@ -119,7 +126,33 @@ class AuthService {
     await _supabase.auth.signOut();
     usuarioAtual = null;
   }
-  static Future<void> redefinirSenha(String email, String novaSenha) async {
-    throw ErroApi('Recuperação de senha será feita na próxima etapa.');
+  //Enviar um código no e-mail para iniciar a recuperação
+  static Future<void> enviarCodigoRecuperacao(String email) async {
+    try{
+      await _supabase.auth.resetPasswordForEmail(email);
+    } 
+    catch (e) {
+      throw _erro(e);
+    }
+  }
+  //Redefinir senha, aqui ele confere o código e grava a nova senha
+  static Future<void> redefinirSenha(String email, String codigo, String novaSenha) async {
+    //verifica o token e permite trocar a senha
+    try{
+      await _supabase.auth.verifyOTP(
+        email: email,
+        token: codigo,
+        type: OtpType.recovery,
+      );
+      //grava o registro da nova senha
+      await _supabase.auth.updateUser(UserAttributes(password: novaSenha));
+    }
+    catch (e) {
+      throw _erro(e);
+    }
+    finally {
+      //encerra a sessão
+      await _supabase.auth.signOut();
+    }
   }
 }

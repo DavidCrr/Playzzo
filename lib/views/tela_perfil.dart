@@ -4,6 +4,7 @@ import 'tela_alterar_senha.dart';
 import 'tela_game_quem_sou_eu.dart';
 import 'tela_jogo_impostor.dart';
 import 'tela_jogo_bomba.dart';
+import 'tela_login.dart';
 
 const Color _azulPrimario = Color(0xFF1A4B9F);
 const Color _azulEscuro = Color(0xFF0A1B3F);
@@ -89,29 +90,6 @@ class _TelaPerfilState extends State<TelaPerfil> {
   @override
   Widget build(BuildContext context) {
     return Scaffold (
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0,
-        centerTitle: true,
-        title: const Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            Icons.sports_esports,
-            color: _azulPrimario,
-            size: 33,
-            ),
-            SizedBox(width: 8),
-            Text(
-              'PLAYZZO',
-              style: TextStyle(
-                color: _azulPrimario,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ],
-        ),
-      ),
       body: SafeArea(
         child: SingleChildScrollView(
           child: Padding(
@@ -120,47 +98,6 @@ class _TelaPerfilState extends State<TelaPerfil> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 const SizedBox(height: 20),
-                Container (
-                child: Column(
-                  children: [
-                    Stack(
-                      clipBehavior: Clip.none,
-                      children: [
-                        const CircleAvatar(
-                          radius: 46,
-                          backgroundColor: _azulEscuro,
-                          child: Icon(Icons.person,
-                          color: Colors.white,
-                          size: 48,
-                          ),
-                        ),
-                        Positioned(
-                          bottom: 0,
-                          right: -4,
-                          child: GestureDetector(
-                            onTap: () => _mostrarMensagem('teste'),
-                            child: Container(
-                              width: 30,
-                              height: 30,
-                              decoration: BoxDecoration(
-                                color: _azulPrimario,
-                                shape: BoxShape.circle,
-                                border:
-                                  Border.all(color: Colors.white, width: 3),
-                              ),
-                              child: const Icon(Icons.edit,
-                                color: Colors.white,
-                                size: 14,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 12),
                 const Text(
                   'Dados pessoais',
                   style: TextStyle(
@@ -197,48 +134,42 @@ class _TelaPerfilState extends State<TelaPerfil> {
                   ),
                 ),
                 const SizedBox(height: 16),
-                GestureDetector (
+                _rotulo('Senha'),
+                GestureDetector(
                   onTap: () {
                     Navigator.push(
-                    context, 
-                    MaterialPageRoute(
-                      builder:(context) =>
-                        const TelaAlterarSenha(esqueceuSenha: false),
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) =>
+                            const TelaAlterarSenha(esqueceuSenha: false),
                       ),
                     );
                   },
                   child: Container(
-                    padding: const EdgeInsets.all(14),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 12, vertical: 16),
                     decoration: BoxDecoration(
                       color: _fundoCampo,
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: const Row(
                       children: [
-                        CircleAvatar(
-                          radius: 20,
-                          backgroundColor: Colors.white,
-                          child: Icon(Icons.password,
-                          color: _azulPrimario,
-                          size: 20,
-                            ),
-                          ),
-                          SizedBox(width: 12),
-                          Expanded(
-                            child: Text(
-                              'Alterar senha',
-                              style: TextStyle(
-                                color: _azulEscuro,
-                                fontSize: 14,
-                                fontWeight: FontWeight.w600,
+                        Icon(Icons.vpn_key_outlined, color: _cinzaIcone),
+                        SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            'Alterar senha',
+                            style: TextStyle(
+                              color: _azulEscuro,
+                              fontSize: 16,
                             ),
                           ),
                         ),
                         Icon(Icons.chevron_right, color: _azulEscuro),
                       ],
                     ),
-                  ),   
-                ),                
+                  ),
+                ),            
                 const SizedBox(height: 50),
                 SizedBox(
                 height: 56,
@@ -279,18 +210,17 @@ class _TelaPerfilState extends State<TelaPerfil> {
                 TextButton(
                   onPressed: () async {
                     await AuthService.logout();
-                    if (context.mounted) Navigator.pop(context);
+                    // Abre o login e apaga todas as telas anteriores da pilha
+                    if (context.mounted) {
+                      Navigator.pushAndRemoveUntil(
+                        context,
+                        MaterialPageRoute(
+                            builder: (context) => const TelaLogin()),
+                        (rota) => false,
+                      );
+                    }
                   },
                   child: const Text('Sair da conta'),
-                ),
-                const SizedBox(height: 12),
-                OutlinedButton(
-                  onPressed: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                        builder: (context) => const TelaQuemSouEu()),
-                  ),
-                  child: const Text('Testar: Quem Sou Eu'),
                 ),
                 const SizedBox(height: 10),
                 OutlinedButton.icon(

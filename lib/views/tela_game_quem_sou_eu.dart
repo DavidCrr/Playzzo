@@ -1,6 +1,10 @@
 import 'dart:async'; // necessário para o Timer (cronômetro)
 import 'package:flutter/material.dart';
-import 'package:playzzo/services/auth_service.dart';
+import 'package:playzzo/widgets/playzzo_app_bar.dart';
+import 'package:playzzo/models/palavra.dart';
+import 'package:playzzo/models/rodada_jogada.dart';
+import 'package:playzzo/services/auth_service.dart'; // ErroApi
+import 'package:playzzo/services/partida_service.dart';
 import '../models/resultado_jogo.dart';
 import 'tela_ranking.dart';
 
@@ -9,48 +13,59 @@ const Color _azulEscuro = Color(0xFF0A1B3F);
 const Color _fundoCampo = Color(0xFFF0F7FB);
 const Color _rosa = Color(0xFFF08BA0);
 
-const int _tempoTotal = 60; // segundos de cada partida
-
-// =====================================
-// UMA CARTA DO JOGO
-// =====================================
-class Carta {
-  final String palavra;
-  final String categoria;
-
-  const Carta(this.palavra, this.categoria);
-}
+const String _codigoJogo = 'QUEM_SOU_EU'; // código do jogo na tabela "jogo"
 
 class TelaQuemSouEu extends StatefulWidget {
-  const TelaQuemSouEu({super.key});
+  // Dados que vêm da tela de configuração (os mesmos da Mímica)
+  final List<String> participantes; // nomes digitados, anfitrião incluído
+  final String tempoSelecionado; // ex.: 'Médio - 60 seg'
+  final String tema; // ex.: 'Personagens'
+  final int? temaId; // id do tema no banco (se vier nulo, buscamos pelo nome)
+  final int limiteRodadas; // máximo de cartas da partida
+
+  const TelaQuemSouEu({
+    super.key,
+    required this.participantes,
+    required this.tempoSelecionado,
+    required this.tema,
+    this.temaId,
+    this.limiteRodadas = 10,
+  });
 
   @override
   State<TelaQuemSouEu> createState() => _TelaQuemSouEuState();
 }
 
 class _TelaQuemSouEuState extends State<TelaQuemSouEu> {
-  // Cartas de exemplo (no futuro virão do back-end) //Apenas teste
-  final List<Carta> _cartas = [
-    const Carta('SHREK', 'FILMES & ANIMAÇÕES'),
-    const Carta('PELÉ', 'ESPORTES'),
-    const Carta('PIKACHU', 'GAMES & DESENHOS'),
-    const Carta('BATMAN', 'HERÓIS'),
-    const Carta('ANITTA', 'MÚSICA'),
-  ];
+  // Palavras do tema, carregadas do banco
+  List<Palavra> _palavras = [];
+  int? _temaId;
+  bool _carregando = true;
 
   int _indice = 0; // qual carta está aparecendo
-  int _pontos = 0;
-  int _segundos = _tempoTotal;
+  late List<int> _pontos; // pontos de cada jogador (mesma posição da lista)
+  int _segundos = 0;
   Timer? _timer;
+
+  // true = pausa para o celular passar para o próximo jogador
+  // (o cronômetro fica parado e a palavra fica escondida)
+  bool _aguardandoJogador = false;
+
+  // Cartas jogadas nesta partida (gravadas no banco no fim do jogo)
+  final List<RodadaJogada> _rodadasJogadas = [];
 
   // =====================================
   // GETTERS (valores calculados)
   // =====================================
-  Carta get _cartaAtual => _cartas[_indice];
 
+  // 'Médio - 60 seg' → 60
+  late final int _tempoTotal = _converterTempo(widget.tempoSelecionado);
 
-  String get _nomeJogador => AuthService.usuarioAtual?.nome ?? 'Lucas Mendes';
+  Palavra get _palavraAtual => _palavras[_indice];
 
+  // A vez passa para o próximo jogador a cada carta: Ana → Bruno → Carla → Ana...
+  int get _indiceJogador => _indice % widget.participantes.length;
+  String get _nomeJogador => widget.participantes[_indiceJogador];
 
   // =====================================
   // CICLO DE VIDA DA TELA
@@ -58,7 +73,8 @@ class _TelaQuemSouEuState extends State<TelaQuemSouEu> {
   @override
   void initState() {
     super.initState();
-    _novaPartida(); // começa o jogo assim que a tela abre
+    _pontos = List<int>.filled(widget.participantes.length, 0);
+    _carregarPalavras(); // busca as palavras antes de começar
   }
 
   @override
@@ -68,36 +84,141 @@ class _TelaQuemSouEuState extends State<TelaQuemSouEu> {
   }
 
   // =====================================
+  // CARREGAR DADOS DO BANCO
+  // =====================================
+  Future<void> _carregarPalavras() async {
+    try {
+      final temaId = widget.temaId ??
+          await PartidaService.buscarTemaId(_codigoJogo, widget.tema);
+      final palavras = await PartidaService.buscarPalavras(temaId);
+      if (!mounted) return;
+
+      if (palavras.isEmpty) {
+        _sairComErro('Este tema ainda não tem palavras cadastradas.');
+        return;
+      }
+
+      setState(() {
+        _temaId = temaId;
+        _palavras = palavras;
+        _carregando = false;
+      });
+      _novaPartida(); // só começa o cronômetro depois de carregar
+    } on ErroApi catch (erro) {
+      _sairComErro(erro.mensagem);
+    }
+  }
+
+  void _sairComErro(String mensagem) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(mensagem)),
+    );
+    Navigator.pop(context);
+  }
+
+  // 'Médio - 60 seg' → 60 (se não achar número, usa 60)
+  int _converterTempo(String texto) {
+    final numero = RegExp(r'\d+').firstMatch(texto);
+    return int.tryParse(numero?.group(0) ?? '') ?? 60;
+  }
+
+  // =====================================
   // LÓGICA DO JOGO
   // =====================================
   void _novaPartida() {
-    _cartas.shuffle(); // embaralha as cartas
+    _palavras.shuffle(); // embaralha as cartas
     _indice = 0;
-    _pontos = 0;
-    _segundos = _tempoTotal;
+    _pontos = List<int>.filled(widget.participantes.length, 0);
+    _rodadasJogadas.clear();
+    _prepararVez(); // o primeiro jogador também pega o celular antes de começar
+  }
 
+  // Pausa entre as cartas: para o cronômetro, esconde a palavra e
+  // espera o próximo jogador pegar o celular e tocar em "Começar"
+  void _prepararVez() {
+    _timer?.cancel();
+    setState(() {
+      _aguardandoJogador = true;
+      _segundos = _tempoTotal; // mostra o cronômetro cheio
+    });
+
+    showDialog(
+      context: context,
+      barrierDismissible: false, // só sai tocando no botão
+      builder: (contextoDialogo) => AlertDialog(
+        title: Text('Vez de $_nomeJogador'),
+        content: Text(
+          'Passe o celular para $_nomeJogador.\n'
+          'Coloque o celular na testa e toque em "Começar".',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              Navigator.pop(contextoDialogo); // fecha a caixa
+              setState(() => _aguardandoJogador = false); // mostra a palavra
+              _iniciarCronometro();
+            },
+            child: const Text('Começar!'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // Cada carta (a vez de um jogador) tem o seu próprio tempo
+  void _iniciarCronometro() {
+    _segundos = _tempoTotal;
     _timer?.cancel();
     _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
       setState(() => _segundos--);
-      if (_segundos == 0) _fimDeJogo();
+      if (_segundos == 0) _encerrarCarta('TEMPO_ESGOTADO');
     });
   }
 
-  void _proximaCarta({required bool acertou}) {
-    final eraUltima = _indice == _cartas.length - 1;
+  // Fecha a carta atual: guarda o resultado e passa a vez.
+  // resultado: 'ACERTOU', 'PULOU' ou 'TEMPO_ESGOTADO' (valores do banco)
+  void _encerrarCarta(String resultado) {
+    final acertou = resultado == 'ACERTOU';
+
+    _rodadasJogadas.add(RodadaJogada(
+      palavraId: _palavraAtual.id,
+      indiceJogador: _indiceJogador,
+      resultado: resultado,
+      pontos: acertou ? 100 : 0,
+    ));
+
+    // Acaba quando chega no limite de rodadas ou quando as palavras acabam
+    final acabou = _rodadasJogadas.length >= widget.limiteRodadas ||
+        _indice == _palavras.length - 1;
 
     setState(() {
-      if (acertou) _pontos += 100;
-      if (!eraUltima) {
-        _indice++;
-      }
+      if (acertou) _pontos[_indiceJogador] += 100;
+      if (!acabou) _indice++;
     });
 
-    if (eraUltima) _fimDeJogo();
+    if (acabou) {
+      _fimDeJogo();
+    } else {
+      _prepararVez(); // pausa para passar o celular ao próximo jogador
+    }
   }
 
   void _fimDeJogo() {
     _timer?.cancel();
+    _salvarPartida(); // grava no banco sem travar a tela
+
+    // Ranking com os pontos reais de cada jogador
+    final maior = _pontos.reduce((a, b) => a > b ? a : b);
+    final ranking = [
+      for (var i = 0; i < widget.participantes.length; i++)
+        JogadorPontuacao(
+          nome: widget.participantes[i],
+          pontos: _pontos[i],
+          detalhe: '${_pontos[i] ~/ 100} carta(s) acertada(s)',
+          destaqueVencedor: maior > 0 && _pontos[i] == maior,
+        ),
+    ];
 
     Navigator.push(
       context,
@@ -105,34 +226,10 @@ class _TelaQuemSouEuState extends State<TelaQuemSouEu> {
         builder: (context) => TelaRanking(
           resultado: ResultadoPartida(
             nomeJogo: 'Quem Sou Eu?',
-            prenda: 'Pagar a rodada de pizza e o refri da galera! 🍕',
-            nomePerdedorPrenda: 'Paulo',
-            ranking: [
-              JogadorPontuacao(
-                nome: _nomeJogador,
-                pontos: _pontos,
-                detalhe: 'Sua pontuação na rodada',
-                destaqueVencedor: _pontos >= 300,
-              ),
-              const JogadorPontuacao(
-                nome: 'Ana Julia',
-                pontos: 300,
-                detalhe: '3 cartas acertadas',
-              ),
-              const JogadorPontuacao(
-                nome: 'Marcos PP',
-                pontos: 200,
-                detalhe: '2 cartas acertadas',
-              ),
-              const JogadorPontuacao(
-                nome: 'Paulo',
-                pontos: 100,
-                detalhe: '1 carta acertada (Lanterna)',
-              ),
-            ],
+            ranking: ranking,
             onJogarNovamente: () {
               Navigator.pop(context); // fecha a tela de ranking
-              setState(_novaPartida); // recomeça o jogo
+              _novaPartida(); // recomeça o jogo (já abre a pausa do 1º jogador)
             },
             onVoltarMenu: () {
               Navigator.of(context).popUntil((route) => route.isFirst);
@@ -141,6 +238,26 @@ class _TelaQuemSouEuState extends State<TelaQuemSouEu> {
         ),
       ),
     );
+  }
+
+  // Grava a partida no Supabase (partida, participantes, rodadas e pontos)
+  Future<void> _salvarPartida() async {
+    // Pega o "mensageiro" antes: depois do await a tela pode ter mudado
+    final mensageiro = ScaffoldMessenger.of(context);
+    try {
+      await PartidaService.salvarPartida(
+        codigoJogo: _codigoJogo,
+        temaId: _temaId!,
+        participantes: widget.participantes,
+        limiteRodadas: widget.limiteRodadas,
+        rodadas: List.of(_rodadasJogadas), // cópia: "Jogar de novo" limpa a original
+      );
+      mensageiro.showSnackBar(
+        const SnackBar(content: Text('Partida salva no histórico!')),
+      );
+    } on ErroApi catch (erro) {
+      mensageiro.showSnackBar(SnackBar(content: Text(erro.mensagem)));
+    }
   }
 
   // 75 -> "01:15"
@@ -235,25 +352,16 @@ class _TelaQuemSouEuState extends State<TelaQuemSouEu> {
   // =====================================
   @override
   Widget build(BuildContext context) {
+    // Enquanto as palavras chegam do banco, mostra a bolinha girando
+    if (_carregando) {
+      return const Scaffold(
+        appBar: PlayzzoAppBar(),
+        body: Center(child: CircularProgressIndicator()),
+      );
+    }
+
     return Scaffold(
-      appBar: AppBar(
-      backgroundColor: Colors.white,
-        elevation: 0,
-        centerTitle: true,
-        title: const Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              //adicionar icon que está na tela de seleção que foi definido para esse jogo
-              'PLAYZZO - QUEM SOU EU?',
-              style: TextStyle(
-                color: _azulPrimario,
-                fontWeight: FontWeight.bold,
-                ),
-              ),
-            ],
-          ),
-        ),
+      appBar: const PlayzzoAppBar(),
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(16),
@@ -305,7 +413,7 @@ class _TelaQuemSouEuState extends State<TelaQuemSouEu> {
                         const Icon(Icons.stars, color: _azulPrimario),
                         const SizedBox(width: 6),
                         Text(
-                          '$_pontos pts',
+                          '${_pontos[_indiceJogador]} pts', // pontos de quem está na vez
                           style: const TextStyle(
                             color: _azulEscuro,
                             fontWeight: FontWeight.bold,
@@ -379,7 +487,7 @@ class _TelaQuemSouEuState extends State<TelaQuemSouEu> {
                         borderRadius: BorderRadius.circular(20),
                       ),
                       child: Text(
-                        _cartaAtual.categoria,
+                        widget.tema.toUpperCase(),
                         style: const TextStyle(
                           color: _azulPrimario,
                           fontSize: 12,
@@ -389,7 +497,10 @@ class _TelaQuemSouEuState extends State<TelaQuemSouEu> {
                     ),
                     const SizedBox(height: 20),
                     Text(
-                      _cartaAtual.palavra,
+                      // Escondida enquanto o celular passa de mão
+                      _aguardandoJogador
+                          ? '???'
+                          : _palavraAtual.texto.toUpperCase(),
                       textAlign: TextAlign.center,
                       style: const TextStyle(
                         color: _azulEscuro,
@@ -459,7 +570,7 @@ class _TelaQuemSouEuState extends State<TelaQuemSouEu> {
                       subtitulo: 'Passar vez (0 pts)',
                       icone: Icons.fast_forward,
                       cor: _rosa,
-                      aoClicar: () => _proximaCarta(acertou: false),
+                      aoClicar: () => _encerrarCarta('PULOU'),
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -469,7 +580,7 @@ class _TelaQuemSouEuState extends State<TelaQuemSouEu> {
                       subtitulo: '+100 pontos',
                       icone: Icons.check_circle,
                       cor: _azulPrimario,
-                      aoClicar: () => _proximaCarta(acertou: true),
+                      aoClicar: () => _encerrarCarta('ACERTOU'),
                     ),
                   ),
                 ],
