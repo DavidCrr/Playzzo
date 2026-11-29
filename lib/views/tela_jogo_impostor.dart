@@ -762,7 +762,7 @@ class _TelaJogoImpostorState extends State<TelaJogoImpostor> {
           ),
           const SizedBox(height: 8),
           const Text(
-            'Sorteie quem dará a primeira pista.\nO impostor nunca começa!',
+            'Sorteie quem dará a primeira pista!',
             textAlign: TextAlign.center,
             style: TextStyle(color: _cinzaTexto, fontSize: 13),
           ),
