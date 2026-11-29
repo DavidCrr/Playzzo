@@ -4,6 +4,8 @@ import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:playzzo/services/partida_service.dart';
+import 'package:playzzo/widgets/playzzo_app_bar.dart';
 import '../models/resultado_jogo.dart';
 import 'tela_ranking.dart';
 
@@ -26,14 +28,16 @@ enum FaseBomba {
 class TelaJogoBomba extends StatefulWidget {
   final List<String> participantes;
   final String tema;
-  final int rodadas;
+  final int? temaId;
+  final int limiteRodadas;
   final String? prenda;
 
   const TelaJogoBomba({
     super.key,
     this.participantes = const ['Ana Julia', 'Marcos PP', 'Marcos V.', 'David', 'Paulo'],
     this.tema = 'Fatos do Cotidiano',
-    this.rodadas = 5,
+    this.temaId,
+    this.limiteRodadas = 5,
     this.prenda,
   });
 
@@ -42,7 +46,7 @@ class TelaJogoBomba extends StatefulWidget {
 }
 
 class _TelaJogoBombaState extends State<TelaJogoBomba> with WidgetsBindingObserver {
-  // Tempo secreto sorteado a cada rodada
+  // Tempo secreto sorteado a cada rodada (20s a 60s)
   static const int _tempoMinimoMs = 20000;
   static const int _tempoMaximoMs = 60000;
   // O tic-tac só acelera nos últimos 10 segundos
@@ -54,6 +58,7 @@ class _TelaJogoBombaState extends State<TelaJogoBomba> with WidgetsBindingObserv
   Timer? _timer;
 
   FaseBomba _fase = FaseBomba.pronto;
+  bool _carregando = true;
   int _rodadaAtual = 1;
   int _indiceAtual = 0;
   int _msRestantes = 0;
@@ -61,9 +66,9 @@ class _TelaJogoBombaState extends State<TelaJogoBomba> with WidgetsBindingObserv
   bool _somLigado = true;
   bool _batidaTic = true; // Alterna tic/tac e o pulso da bomba
   late List<int> _explosoes; // Quantas vezes cada jogador explodiu
-  late List<String> _categorias;
+  List<String> _categorias = [];
 
-  // Banco local de categorias por tema (alinhado com GameConfigScreen)
+  // Banco local de categorias por tema (fallback caso offline ou sem dados no Supabase)
   static const Map<String, List<String>> _bancoCategorias = {
     'Palavras com Letra Sorteada': [
       'Palavras com a letra A',
@@ -105,7 +110,9 @@ class _TelaJogoBombaState extends State<TelaJogoBomba> with WidgetsBindingObserv
   };
 
   List<String> get _jogadores => widget.participantes;
-  String get _categoriaAtual => _categorias[(_rodadaAtual - 1) % _categorias.length];
+  String get _categoriaAtual => _categorias.isNotEmpty
+      ? _categorias[(_rodadaAtual - 1) % _categorias.length]
+      : widget.tema;
 
   @override
   void initState() {
@@ -113,12 +120,35 @@ class _TelaJogoBombaState extends State<TelaJogoBomba> with WidgetsBindingObserv
     WidgetsBinding.instance.addObserver(this);
     if (!kIsWeb) _somTic.setPlayerMode(PlayerMode.lowLatency);
 
-    _categorias = List<String>.from(
-      _bancoCategorias[widget.tema] ?? _bancoCategorias['Fatos do Cotidiano']!,
-    )..shuffle(_random);
-
     _explosoes = List.filled(_jogadores.length, 0);
     _indiceAtual = 0;
+    _carregarCategoriasDoBanco();
+  }
+
+  Future<void> _carregarCategoriasDoBanco() async {
+    List<String> carregadas = [];
+    try {
+      final temaId = widget.temaId ??
+          await PartidaService.buscarTemaId('BOMBA_RELOGIO', widget.tema);
+      final palavras = await PartidaService.buscarPalavras(temaId);
+      carregadas = [for (final p in palavras) p.texto];
+    } catch (e) {
+      debugPrint('Bomba Relógio [Fallback local]: $e');
+    }
+
+    if (carregadas.isEmpty) {
+      carregadas = List<String>.from(
+        _bancoCategorias[widget.tema] ?? _bancoCategorias['Fatos do Cotidiano']!,
+      );
+    }
+
+    carregadas.shuffle(_random);
+
+    if (!mounted) return;
+    setState(() {
+      _categorias = carregadas;
+      _carregando = false;
+    });
   }
 
   @override
@@ -208,7 +238,7 @@ class _TelaJogoBombaState extends State<TelaJogoBomba> with WidgetsBindingObserv
 
   /// Quem explodiu começa a próxima rodada (o índice atual não muda)
   void _proximaRodada() {
-    if (_rodadaAtual >= widget.rodadas) {
+    if (_rodadaAtual >= widget.limiteRodadas) {
       _irParaRanking();
       return;
     }
@@ -220,7 +250,7 @@ class _TelaJogoBombaState extends State<TelaJogoBomba> with WidgetsBindingObserv
   }
 
   void _irParaRanking() {
-    final totalRodadas = widget.rodadas;
+    final totalRodadas = widget.limiteRodadas;
     final menosExplosoes = _explosoes.reduce(min);
     final indicePerdedor = _explosoes.indexOf(_explosoes.reduce(max));
 
@@ -250,7 +280,8 @@ class _TelaJogoBombaState extends State<TelaJogoBomba> with WidgetsBindingObserv
                   builder: (context) => TelaJogoBomba(
                     participantes: widget.participantes,
                     tema: widget.tema,
-                    rodadas: widget.rodadas,
+                    temaId: widget.temaId,
+                    limiteRodadas: widget.limiteRodadas,
                     prenda: widget.prenda,
                   ),
                 ),
@@ -272,25 +303,7 @@ class _TelaJogoBombaState extends State<TelaJogoBomba> with WidgetsBindingObserv
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.white,
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: _azulEscuro),
-          onPressed: () => Navigator.pop(context),
-        ),
-        centerTitle: true,
-        title: const Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.timer, color: _azulPrimario, size: 26),
-            SizedBox(width: 8),
-            Text(
-              'BOMBA RELÓGIO',
-              style: TextStyle(color: _azulPrimario, fontWeight: FontWeight.bold, fontSize: 18),
-            ),
-          ],
-        ),
+      appBar: PlayzzoAppBar(
         actions: [
           IconButton(
             icon: Icon(_somLigado ? Icons.volume_up : Icons.volume_off, color: _azulPrimario),
@@ -302,27 +315,41 @@ class _TelaJogoBombaState extends State<TelaJogoBomba> with WidgetsBindingObserv
         ],
       ),
       body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Center(child: _chipRodada(widget.rodadas)),
-              const SizedBox(height: 16),
-              _cardJogadorAtual(),
-              const SizedBox(height: 28),
-              _bomba(),
-              const SizedBox(height: 28),
-              _cardCategoria(),
-              const SizedBox(height: 16),
-              if (_fase != FaseBomba.explodiu) ...[
-                _filaPassagem(),
-                const SizedBox(height: 24),
-              ],
-              ..._botoes(),
-            ],
-          ),
-        ),
+        child: _carregando
+            ? const Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    CircularProgressIndicator(color: _azulPrimario),
+                    SizedBox(height: 12),
+                    Text(
+                      'Preparando a bomba...',
+                      style: TextStyle(color: _cinzaTexto, fontSize: 14),
+                    ),
+                  ],
+                ),
+              )
+            : SingleChildScrollView(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Center(child: _chipRodada(widget.limiteRodadas)),
+                    const SizedBox(height: 16),
+                    _cardJogadorAtual(),
+                    const SizedBox(height: 28),
+                    _bomba(),
+                    const SizedBox(height: 28),
+                    _cardCategoria(),
+                    const SizedBox(height: 16),
+                    if (_fase != FaseBomba.explodiu) ...[
+                      _filaPassagem(),
+                      const SizedBox(height: 24),
+                    ],
+                    ..._botoes(),
+                  ],
+                ),
+              ),
       ),
     );
   }
@@ -375,7 +402,7 @@ class _TelaJogoBombaState extends State<TelaJogoBomba> with WidgetsBindingObserv
           ),
           const SizedBox(height: 4),
           Text(
-            _jogadores[_indiceAtual],
+            _jogadores.isNotEmpty ? _jogadores[_indiceAtual] : '-',
             style: const TextStyle(color: _azulEscuro, fontSize: 28, fontWeight: FontWeight.w900),
           ),
         ],
@@ -441,9 +468,9 @@ class _TelaJogoBombaState extends State<TelaJogoBomba> with WidgetsBindingObserv
       ),
       child: Column(
         children: [
-          const Text(
-            'CATEGORIA',
-            style: TextStyle(
+          Text(
+            widget.tema.toUpperCase(),
+            style: const TextStyle(
               color: _azulPrimario,
               fontSize: 12,
               fontWeight: FontWeight.bold,
@@ -552,7 +579,7 @@ class _TelaJogoBombaState extends State<TelaJogoBomba> with WidgetsBindingObserv
         ];
 
       case FaseBomba.explodiu:
-        final ultimaRodada = _rodadaAtual >= widget.rodadas;
+        final ultimaRodada = _rodadaAtual >= widget.limiteRodadas;
         return [
           SizedBox(
             height: 56,

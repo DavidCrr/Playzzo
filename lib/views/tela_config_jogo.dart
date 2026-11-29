@@ -50,7 +50,9 @@ class _GameConfigScreenState extends State<GameConfigScreen> {
       widget.gameTitle != 'O Impostor' && widget.gameTitle != 'Bomba Relógio';
 
   bool get _usaLimiteRodadas =>
-      widget.gameTitle == 'Mímica' || widget.gameTitle == 'Quem Sou Eu?';
+      widget.gameTitle == 'Mímica' ||
+      widget.gameTitle == 'Quem Sou Eu?' ||
+      widget.gameTitle == 'Bomba Relógio';
 
   int get _minimoJogadores {
     switch (widget.gameTitle) {
@@ -353,6 +355,7 @@ class _GameConfigScreenState extends State<GameConfigScreen> {
             builder: (context) => TelaJogoImpostor(
               participantes: List<String>.from(_participantes),
               tema: _temaNomeSelecionado,
+              temaId: _temaIdSelecionado,
             ),
           ),
         );
@@ -364,6 +367,8 @@ class _GameConfigScreenState extends State<GameConfigScreen> {
             builder: (context) => TelaJogoBomba(
               participantes: List<String>.from(_participantes),
               tema: _temaNomeSelecionado,
+              temaId: _temaIdSelecionado,
+              limiteRodadas: _limiteRodadas,
             ),
           ),
         );

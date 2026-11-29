@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
+import 'package:playzzo/services/partida_service.dart';
 import 'package:playzzo/widgets/playzzo_app_bar.dart';
 import '../models/resultado_jogo.dart';
 import 'tela_ranking.dart';
@@ -25,6 +26,7 @@ enum FaseJogo {
 class TelaJogoImpostor extends StatefulWidget {
   final List<String> participantes;
   final String tema;
+  final int? temaId;
   final int rodadas;
   final String? prenda;
 
@@ -32,6 +34,7 @@ class TelaJogoImpostor extends StatefulWidget {
     super.key,
     this.participantes = const ['Ana Julia', 'Marcos PP', 'Marcos V.', 'David', 'Paulo'],
     this.tema = 'Cenários e Lugares',
+    this.temaId,
     this.rodadas = 1,
     this.prenda,
   });
@@ -58,7 +61,11 @@ class _TelaJogoImpostorState extends State<TelaJogoImpostor> {
   bool _sorteioFinalizado = false;
   int _indiceAnimacaoSorteio = 0;
 
-  // Banco de palavras local por tema (alinhado com GameConfigScreen)
+  // Controle de carregamento do Supabase
+  bool _carregando = true;
+  List<String> _palavrasBanco = [];
+
+  // Banco de palavras local por tema (fallback caso offline ou tema sem palavras no banco)
   final Map<String, List<String>> _bancoPalavras = {
     'Cenários e Lugares': ['Praia', 'Cinema', 'Hospital', 'Aeroporto', 'Estádio', 'Biblioteca', 'Museu', 'Parque'],
     'Comidas Típicas': ['Feijoada', 'Churrasco', 'Pão de Queijo', 'Acarajé', 'Brigadeiro', 'Pastel', 'Coxinha', 'Açaí'],
@@ -69,7 +76,25 @@ class _TelaJogoImpostorState extends State<TelaJogoImpostor> {
   @override
   void initState() {
     super.initState();
-    _iniciarPartida();
+    _carregarPalavrasEIniciar();
+  }
+
+  Future<void> _carregarPalavrasEIniciar() async {
+    try {
+      final temaId = widget.temaId ??
+          await PartidaService.buscarTemaId('IMPOSTOR', widget.tema);
+      final palavras = await PartidaService.buscarPalavras(temaId);
+      _palavrasBanco = [for (final p in palavras) p.texto];
+    } catch (e) {
+      debugPrint('Impostor [Fallback local]: $e');
+      _palavrasBanco = [];
+    }
+
+    if (!mounted) return;
+    setState(() {
+      _iniciarPartida();
+      _carregando = false;
+    });
   }
 
   void _iniciarPartida() {
@@ -79,9 +104,10 @@ class _TelaJogoImpostorState extends State<TelaJogoImpostor> {
     final random = Random();
     _indiceImpostor = random.nextInt(listaJogadores.isNotEmpty ? listaJogadores.length : 1);
 
-    // 2. Sorteia a palavra secreta com base no tema escolhido
-    final palavrasDoTema =
-        _bancoPalavras[widget.tema] ?? _bancoPalavras['Cenários e Lugares']!;
+    // 2. Sorteia a palavra secreta (Supabase primeiro; fallback local se vazio)
+    final palavrasDoTema = _palavrasBanco.isNotEmpty
+        ? _palavrasBanco
+        : (_bancoPalavras[widget.tema] ?? _bancoPalavras['Cenários e Lugares']!);
     _palavraSecreta = palavrasDoTema[random.nextInt(palavrasDoTema.length)];
 
     // 3. Sorteia quem começa as pistas (nunca o impostor)
@@ -174,6 +200,7 @@ class _TelaJogoImpostorState extends State<TelaJogoImpostor> {
                   builder: (context) => TelaJogoImpostor(
                     participantes: widget.participantes,
                     tema: widget.tema,
+                    temaId: widget.temaId,
                     rodadas: widget.rodadas,
                     prenda: widget.prenda,
                   ),
@@ -204,10 +231,24 @@ class _TelaJogoImpostorState extends State<TelaJogoImpostor> {
         ],
       ),
       body: SafeArea(
-        child: AnimatedSwitcher(
-          duration: const Duration(milliseconds: 300),
-          child: _construirCorpoFase(listaJogadores),
-        ),
+        child: _carregando
+            ? const Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    CircularProgressIndicator(color: _azulPrimario),
+                    SizedBox(height: 12),
+                    Text(
+                      'Carregando palavra secreta...',
+                      style: TextStyle(color: _cinzaTexto, fontSize: 14),
+                    ),
+                  ],
+                ),
+              )
+            : AnimatedSwitcher(
+                duration: const Duration(milliseconds: 300),
+                child: _construirCorpoFase(listaJogadores),
+              ),
       ),
     );
   }
