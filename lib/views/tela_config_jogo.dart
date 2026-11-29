@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'tela_jogo_mimica.dart';
+import 'tela_game_quem_sou_eu.dart';
 
 const Color azulCobalto = Color(0xFF1A4B9F);
 const Color azulCeleste = Color(0xFF72BBE0);
@@ -329,6 +330,18 @@ class _GameConfigScreenState extends State<GameConfigScreen> {
         );
         break;
       case 'Quem Sou Eu?':
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (context) => TelaQuemSouEu(
+              participantes: List.from(_participantes),
+              tempoSelecionado: _tempoSelecionado,
+              tema: _temaNomeSelecionado,
+              temaId: _temaIdSelecionado,
+              limiteRodadas: _limiteRodadas,
+            ),
+          ),
+        );
         break;
       case 'O Impostor':
         break;
