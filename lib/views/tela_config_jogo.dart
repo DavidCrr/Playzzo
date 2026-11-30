@@ -94,33 +94,23 @@ class _GameConfigScreenState extends State<GameConfigScreen> {
       final client = Supabase.instance.client;
       final codigoAlvo = _codigoEsperadoJogo();
 
-      final jogosRes = await client
+      final jogoRes = await client
           .from('jogo')
-          .select('id, codigo, nome')
-          .eq('ativo', true);
+          .select('id')
+          .eq('codigo', codigoAlvo)
+          .eq('ativo', true)
+          .maybeSingle();
 
-      final jogos = jogosRes as List;
-      int? jogoIdEncontrado;
-
-      for (final rawJogo in jogos) {
-        final jogo = rawJogo as Map;
-        final codigo = (jogo['codigo'] ?? '').toString().trim().toUpperCase();
-        final nome = (jogo['nome'] ?? '').toString().trim().toLowerCase();
-        if (codigo == codigoAlvo ||
-            codigo == 'MÍMICA' && codigoAlvo == 'MIMICA' ||
-            nome.contains(widget.gameTitle.toLowerCase())) {
-          jogoIdEncontrado = _converterParaInt(jogo['id']);
-          break;
-        }
-      }
+      final jogoId =
+          jogoRes != null ? _converterParaInt((jogoRes as Map)['id']) : null;
 
       var queryTemas = client
           .from('tema')
           .select('id, nome_tema, jogo_id')
           .eq('ativo', true);
 
-      if (jogoIdEncontrado != null) {
-        queryTemas = queryTemas.eq('jogo_id', jogoIdEncontrado);
+      if (jogoId != null) {
+        queryTemas = queryTemas.eq('jogo_id', jogoId);
       }
 
       final temasRes = await queryTemas.order('nome_tema', ascending: true);
@@ -238,7 +228,7 @@ class _GameConfigScreenState extends State<GameConfigScreen> {
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
       builder: (context) {
-        return Padding(
+        return SingleChildScrollView(
           padding: const EdgeInsets.all(24.0),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -337,6 +327,32 @@ class _GameConfigScreenState extends State<GameConfigScreen> {
     }
   }
 
+  Widget _buildCardContainer({
+    required Widget child,
+    required double paddingHorizontal,
+    required double paddingVertical,
+  }) {
+    return Container(
+      width: double.infinity,
+      padding: EdgeInsets.symmetric(
+        horizontal: paddingHorizontal,
+        vertical: paddingVertical,
+      ),
+      decoration: BoxDecoration(
+        color: brancoPuro,
+        borderRadius: BorderRadius.circular(20.0),
+        boxShadow: [
+          BoxShadow(
+            color: azulCeleste.withOpacity(0.18),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: child,
+    );
+  }
+
   @override
   void dispose() {
     _nomeController.dispose();
@@ -357,439 +373,449 @@ class _GameConfigScreenState extends State<GameConfigScreen> {
           children: [
             _buildGameIcon(),
             const SizedBox(width: 8),
-            Text(
-              widget.gameTitle,
-              style: const TextStyle(
-                color: brancoPuro,
-                fontWeight: FontWeight.w900,
-                fontSize: 20,
+            Flexible(
+              child: Text(
+                widget.gameTitle,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: brancoPuro,
+                  fontWeight: FontWeight.w900,
+                  fontSize: 20,
+                ),
               ),
             ),
           ],
         ),
       ),
-      body: Column(
-        children: [
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsets.all(24.0),
+      body: SafeArea(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final bool telaPequena = constraints.maxWidth < 380;
+            final double hPad = telaPequena ? 16.0 : 24.0;
+            final double cardPadH = telaPequena ? 14.0 : 18.0;
+            final double cardPadV = telaPequena ? 14.0 : 18.0;
+            final double espacoSecao = telaPequena ? 12.0 : 16.0;
+
+            return Column(
               children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text(
-                      'Configurações da Partida',
-                      style: TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w900,
-                        color: azulMarinho,
-                      ),
-                    ),
-                    TextButton.icon(
-                      onPressed: _abrirRegrasJogo,
-                      icon: const Icon(
-                        Icons.menu_book_rounded,
-                        size: 16,
-                        color: azulCobalto,
-                      ),
-                      label: const Text(
-                        'Regras',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w800,
-                          color: azulCobalto,
-                        ),
-                      ),
-                      style: TextButton.styleFrom(
-                        backgroundColor: azulCeleste.withOpacity(0.16),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 8,
-                        ),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 20),
-                if (_usaTempo) ...[
-                  Container(
-                    padding: const EdgeInsets.all(18.0),
-                    decoration: BoxDecoration(
-                      color: brancoPuro,
-                      borderRadius: BorderRadius.circular(20.0),
-                      boxShadow: [
-                        BoxShadow(
-                          color: azulCeleste.withOpacity(0.18),
-                          blurRadius: 10,
-                          offset: const Offset(0, 4),
-                        ),
-                      ],
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Duração da Rodada',
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w800,
-                            color: azulMarinho,
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        DropdownButtonFormField<String>(
-                          value: _tempoSelecionado,
-                          dropdownColor: brancoPuro,
-                          borderRadius: BorderRadius.circular(16),
-                          decoration: InputDecoration(
-                            filled: true,
-                            fillColor: const Color(0xFFF5F7FA),
-                            contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                              vertical: 12,
-                            ),
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(14),
-                              borderSide: BorderSide.none,
-                            ),
-                          ),
-                          style: const TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
-                            color: azulMarinho,
-                          ),
-                          items: _opcoesTempo.map((opcao) {
-                            return DropdownMenuItem<String>(
-                              value: opcao,
-                              child: Text(opcao),
-                            );
-                          }).toList(),
-                          onChanged: (novoValor) {
-                            if (novoValor != null) {
-                              setState(() {
-                                _tempoSelecionado = novoValor;
-                              });
-                            }
-                          },
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                ],
-                if (_usaLimiteRodadas) ...[
-                  Container(
-                    padding: const EdgeInsets.all(18.0),
-                    decoration: BoxDecoration(
-                      color: brancoPuro,
-                      borderRadius: BorderRadius.circular(20.0),
-                      boxShadow: [
-                        BoxShadow(
-                          color: azulCeleste.withOpacity(0.18),
-                          blurRadius: 10,
-                          offset: const Offset(0, 4),
-                        ),
-                      ],
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Limite de Rodadas',
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w800,
-                            color: azulMarinho,
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        DropdownButtonFormField<int>(
-                          value: _limiteRodadas,
-                          dropdownColor: brancoPuro,
-                          borderRadius: BorderRadius.circular(16),
-                          decoration: InputDecoration(
-                            filled: true,
-                            fillColor: const Color(0xFFF5F7FA),
-                            contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                              vertical: 12,
-                            ),
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(14),
-                              borderSide: BorderSide.none,
-                            ),
-                          ),
-                          style: const TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
-                            color: azulMarinho,
-                          ),
-                          items: _opcoesRodadas.map((rodadas) {
-                            return DropdownMenuItem<int>(
-                              value: rodadas,
-                              child: Text('$rodadas rodadas'),
-                            );
-                          }).toList(),
-                          onChanged: (novasRodadas) {
-                            if (novasRodadas != null) {
-                              setState(() {
-                                _limiteRodadas = novasRodadas;
-                              });
-                            }
-                          },
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                ],
-                Container(
-                  padding: const EdgeInsets.all(18.0),
-                  decoration: BoxDecoration(
-                    color: brancoPuro,
-                    borderRadius: BorderRadius.circular(20.0),
-                    boxShadow: [
-                      BoxShadow(
-                        color: azulCeleste.withOpacity(0.18),
-                        blurRadius: 10,
-                        offset: const Offset(0, 4),
-                      ),
-                    ],
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Tema da Partida',
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w800,
-                          color: azulMarinho,
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      if (_carregandoTemas)
-                        const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 8),
-                          child: LinearProgressIndicator(color: azulCobalto),
-                        )
-                      else if (_temasBanco.isEmpty)
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              _erroTemas ??
-                                  'Nenhum tema disponível no banco.',
-                              style: const TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w700,
-                                color: rosaVibrante,
-                              ),
-                            ),
-                            const SizedBox(height: 10),
-                            TextButton.icon(
-                              onPressed: _carregarTemasDoBanco,
-                              icon: const Icon(Icons.refresh_rounded, size: 16),
-                              label: const Text('Recarregar temas'),
-                            ),
-                          ],
-                        )
-                      else
-                        DropdownButtonFormField<int>(
-                          value: _temaIdSelecionado,
-                          dropdownColor: brancoPuro,
-                          borderRadius: BorderRadius.circular(16),
-                          decoration: InputDecoration(
-                            filled: true,
-                            fillColor: const Color(0xFFF5F7FA),
-                            contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                              vertical: 12,
-                            ),
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(14),
-                              borderSide: BorderSide.none,
-                            ),
-                          ),
-                          style: const TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
-                            color: azulMarinho,
-                          ),
-                          items: _temasBanco.map((rawItem) {
-                            final tema = rawItem as Map;
-                            final id = _converterParaInt(tema['id']) ?? 0;
-                            final nome = tema['nome_tema'].toString();
-                            return DropdownMenuItem<int>(
-                              value: id,
-                              child: Text(nome),
-                            );
-                          }).toList(),
-                          onChanged: (novoId) {
-                            if (novoId == null) return;
-                            final rawEscolhido = _temasBanco.firstWhere(
-                              (rawT) =>
-                                  _converterParaInt((rawT as Map)['id']) ==
-                                  novoId,
-                              orElse: () => _temasBanco.first,
-                            );
-                            final escolhido = rawEscolhido as Map;
-                            setState(() {
-                              _temaIdSelecionado =
-                                  _converterParaInt(escolhido['id']);
-                              _temaNomeSelecionado =
-                                  escolhido['nome_tema'].toString();
-                            });
-                          },
-                        ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 16),
-                Container(
-                  padding: const EdgeInsets.all(18.0),
-                  decoration: BoxDecoration(
-                    color: brancoPuro,
-                    borderRadius: BorderRadius.circular(20.0),
-                    boxShadow: [
-                      BoxShadow(
-                        color: azulCeleste.withOpacity(0.18),
-                        blurRadius: 10,
-                        offset: const Offset(0, 4),
-                      ),
-                    ],
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                Expanded(
+                  child: ListView(
+                    padding: EdgeInsets.fromLTRB(hPad, 18.0, hPad, 16.0),
                     children: [
                       Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          const Text(
-                            'Adicionar Participantes',
-                            style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w800,
-                              color: azulMarinho,
-                            ),
-                          ),
-                          Text(
-                            'Mín. $_minimoJogadores',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: azulMarinho.withOpacity(0.65),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
                         children: [
                           Expanded(
-                            child: TextField(
-                              controller: _nomeController,
-                              textInputAction: TextInputAction.done,
-                              onSubmitted: (_) => _adicionarParticipante(),
-                              decoration: InputDecoration(
-                                hintText: 'Digite um nome',
-                                hintStyle: TextStyle(
-                                  color: azulMarinho.withOpacity(0.45),
-                                  fontSize: 14,
-                                ),
-                                filled: true,
-                                fillColor: const Color(0xFFF5F7FA),
-                                contentPadding: const EdgeInsets.symmetric(
-                                  horizontal: 14,
-                                  vertical: 12,
-                                ),
-                                border: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(14),
-                                  borderSide: BorderSide.none,
-                                ),
+                            child: Text(
+                              'Configurações da Partida',
+                              maxLines: 2,
+                              softWrap: true,
+                              style: TextStyle(
+                                fontSize: telaPequena ? 17 : 20,
+                                fontWeight: FontWeight.w900,
+                                color: azulMarinho,
                               ),
                             ),
                           ),
-                          const SizedBox(width: 10),
-                          SizedBox(
-                            height: 46,
-                            child: ElevatedButton(
-                              onPressed: _adicionarParticipante,
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: azulCobalto,
-                                foregroundColor: brancoPuro,
-                                elevation: 0,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(14),
-                                ),
-                              ),
-                              child: const Icon(Icons.add_rounded),
+                          const SizedBox(width: 8),
+                          TextButton.icon(
+                            onPressed: _abrirRegrasJogo,
+                            icon: const Icon(
+                              Icons.menu_book_rounded,
+                              size: 16,
+                              color: azulCobalto,
                             ),
-                          ),
-                        ],
-                      ),
-                      if (_participantes.isNotEmpty) ...[
-                        const SizedBox(height: 14),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: List.generate(_participantes.length, (index) {
-                            return Chip(
-                              label: Text(
-                                _participantes[index],
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                  color: azulMarinho,
-                                ),
+                            label: const Text(
+                              'Regras',
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w800,
+                                color: azulCobalto,
                               ),
-                              backgroundColor: azulCeleste.withOpacity(0.18),
-                              deleteIconColor: azulCobalto,
-                              side: BorderSide.none,
+                            ),
+                            style: TextButton.styleFrom(
+                              backgroundColor: azulCeleste.withOpacity(0.16),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 8,
+                              ),
+                              minimumSize: Size.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(12),
                               ),
-                              onDeleted: () => _removerParticipante(index),
-                            );
-                          }),
+                            ),
+                          ),
+                        ],
+                      ),
+                      SizedBox(height: espacoSecao),
+                      if (_usaTempo) ...[
+                        _buildCardContainer(
+                          paddingHorizontal: cardPadH,
+                          paddingVertical: cardPadV,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'Duração da Rodada',
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w800,
+                                  color: azulMarinho,
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              DropdownButtonFormField<String>(
+                                isExpanded: true,
+                                value: _tempoSelecionado,
+                                dropdownColor: brancoPuro,
+                                borderRadius: BorderRadius.circular(16),
+                                decoration: InputDecoration(
+                                  filled: true,
+                                  fillColor: const Color(0xFFF5F7FA),
+                                  contentPadding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                    vertical: 12,
+                                  ),
+                                  border: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(14),
+                                    borderSide: BorderSide.none,
+                                  ),
+                                ),
+                                style: const TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w700,
+                                  color: azulMarinho,
+                                ),
+                                items: _opcoesTempo.map((opcao) {
+                                  return DropdownMenuItem<String>(
+                                    value: opcao,
+                                    child: Text(
+                                      opcao,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  );
+                                }).toList(),
+                                onChanged: (novoValor) {
+                                  if (novoValor != null) {
+                                    setState(() {
+                                      _tempoSelecionado = novoValor;
+                                    });
+                                  }
+                                },
+                              ),
+                            ],
+                          ),
                         ),
+                        SizedBox(height: espacoSecao),
                       ],
+                      if (_usaLimiteRodadas) ...[
+                        _buildCardContainer(
+                          paddingHorizontal: cardPadH,
+                          paddingVertical: cardPadV,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'Limite de Rodadas',
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w800,
+                                  color: azulMarinho,
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              DropdownButtonFormField<int>(
+                                isExpanded: true,
+                                value: _limiteRodadas,
+                                dropdownColor: brancoPuro,
+                                borderRadius: BorderRadius.circular(16),
+                                decoration: InputDecoration(
+                                  filled: true,
+                                  fillColor: const Color(0xFFF5F7FA),
+                                  contentPadding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                    vertical: 12,
+                                  ),
+                                  border: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(14),
+                                    borderSide: BorderSide.none,
+                                  ),
+                                ),
+                                style: const TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w700,
+                                  color: azulMarinho,
+                                ),
+                                items: _opcoesRodadas.map((rodadas) {
+                                  return DropdownMenuItem<int>(
+                                    value: rodadas,
+                                    child: Text('$rodadas rodadas'),
+                                  );
+                                }).toList(),
+                                onChanged: (novasRodadas) {
+                                  if (novasRodadas != null) {
+                                    setState(() {
+                                      _limiteRodadas = novasRodadas;
+                                    });
+                                  }
+                                },
+                              ),
+                            ],
+                          ),
+                        ),
+                        SizedBox(height: espacoSecao),
+                      ],
+                      _buildCardContainer(
+                        paddingHorizontal: cardPadH,
+                        paddingVertical: cardPadV,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Tema da Partida',
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w800,
+                                color: azulMarinho,
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            if (_carregandoTemas)
+                              const Padding(
+                                padding: EdgeInsets.symmetric(vertical: 8),
+                                child: LinearProgressIndicator(
+                                  color: azulCobalto,
+                                ),
+                              )
+                            else if (_temasBanco.isEmpty)
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    _erroTemas ??
+                                        'Nenhum tema disponível no banco.',
+                                    style: const TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w700,
+                                      color: rosaVibrante,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 10),
+                                  TextButton.icon(
+                                    onPressed: _carregarTemasDoBanco,
+                                    icon: const Icon(
+                                      Icons.refresh_rounded,
+                                      size: 16,
+                                    ),
+                                    label: const Text('Recarregar temas'),
+                                  ),
+                                ],
+                              )
+                            else
+                              DropdownButtonFormField<int>(
+                                isExpanded: true,
+                                value: _temaIdSelecionado,
+                                dropdownColor: brancoPuro,
+                                borderRadius: BorderRadius.circular(16),
+                                decoration: InputDecoration(
+                                  filled: true,
+                                  fillColor: const Color(0xFFF5F7FA),
+                                  contentPadding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                    vertical: 12,
+                                  ),
+                                  border: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(14),
+                                    borderSide: BorderSide.none,
+                                  ),
+                                ),
+                                style: const TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w700,
+                                  color: azulMarinho,
+                                ),
+                                items: _temasBanco.map((rawItem) {
+                                  final tema = rawItem as Map;
+                                  final id = _converterParaInt(tema['id']) ?? 0;
+                                  final nome = tema['nome_tema'].toString();
+                                  return DropdownMenuItem<int>(
+                                    value: id,
+                                    child: Text(
+                                      nome,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  );
+                                }).toList(),
+                                onChanged: (novoId) {
+                                  if (novoId == null) return;
+                                  final rawEscolhido = _temasBanco.firstWhere(
+                                    (rawT) =>
+                                        _converterParaInt(
+                                          (rawT as Map)['id'],
+                                        ) ==
+                                        novoId,
+                                    orElse: () => _temasBanco.first,
+                                  );
+                                  final escolhido = rawEscolhido as Map;
+                                  setState(() {
+                                    _temaIdSelecionado =
+                                        _converterParaInt(escolhido['id']);
+                                    _temaNomeSelecionado =
+                                        escolhido['nome_tema'].toString();
+                                  });
+                                },
+                              ),
+                          ],
+                        ),
+                      ),
+                      SizedBox(height: espacoSecao),
+                      _buildCardContainer(
+                        paddingHorizontal: cardPadH,
+                        paddingVertical: cardPadV,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    'Adicionar Participantes',
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w800,
+                                      color: azulMarinho,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Text(
+                                  'Mín. $_minimoJogadores',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    color: azulMarinho.withOpacity(0.65),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 10),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: TextField(
+                                    controller: _nomeController,
+                                    textInputAction: TextInputAction.done,
+                                    onSubmitted: (_) => _adicionarParticipante(),
+                                    decoration: InputDecoration(
+                                      hintText: 'Digite um nome',
+                                      hintStyle: TextStyle(
+                                        color: azulMarinho.withOpacity(0.45),
+                                        fontSize: 14,
+                                      ),
+                                      filled: true,
+                                      fillColor: const Color(0xFFF5F7FA),
+                                      contentPadding:
+                                          const EdgeInsets.symmetric(
+                                        horizontal: 14,
+                                        vertical: 12,
+                                      ),
+                                      border: OutlineInputBorder(
+                                        borderRadius: BorderRadius.circular(14),
+                                        borderSide: BorderSide.none,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                SizedBox(
+                                  height: 46,
+                                  width: 48,
+                                  child: ElevatedButton(
+                                    onPressed: _adicionarParticipante,
+                                    style: ElevatedButton.styleFrom(
+                                      padding: EdgeInsets.zero,
+                                      backgroundColor: azulCobalto,
+                                      foregroundColor: brancoPuro,
+                                      elevation: 0,
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(14),
+                                      ),
+                                    ),
+                                    child: const Icon(Icons.add_rounded),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            if (_participantes.isNotEmpty) ...[
+                              const SizedBox(height: 12),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                children: List.generate(
+                                  _participantes.length,
+                                  (index) {
+                                    return Chip(
+                                      label: Text(
+                                        _participantes[index],
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w700,
+                                          color: azulMarinho,
+                                        ),
+                                      ),
+                                      backgroundColor:
+                                          azulCeleste.withOpacity(0.18),
+                                      deleteIconColor: azulCobalto,
+                                      side: BorderSide.none,
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
+                                      onDeleted: () =>
+                                          _removerParticipante(index),
+                                    );
+                                  },
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
                     ],
                   ),
                 ),
+                Padding(
+                  padding: EdgeInsets.fromLTRB(hPad, 8.0, hPad, 18.0),
+                  child: SizedBox(
+                    width: double.infinity,
+                    height: 52,
+                    child: ElevatedButton(
+                      onPressed: _iniciarJogo,
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: _podeIniciar
+                            ? rosaVibrante
+                            : rosaCoral.withOpacity(0.45),
+                        foregroundColor: brancoPuro,
+                        elevation: 0,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                      ),
+                      child: const Text(
+                        'Iniciar Jogo',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
               ],
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(24.0, 8.0, 24.0, 24.0),
-            child: SizedBox(
-              width: double.infinity,
-              height: 52,
-              child: ElevatedButton(
-                onPressed: _iniciarJogo,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: _podeIniciar
-                      ? rosaVibrante
-                      : rosaCoral.withOpacity(0.45),
-                  foregroundColor: brancoPuro,
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                ),
-                child: const Text(
-                  'Iniciar Jogo',
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w900,
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ],
+            );
+          },
+        ),
       ),
     );
   }
