@@ -1,107 +1,162 @@
+import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:playzzo/models/palavra.dart';
+import 'package:playzzo/models/rodada_jogada.dart';
+import 'package:playzzo/services/auth_service.dart';
 
 class PartidaService {
-  static Future<int?> salvarResumoPartida({
-    required int jogoId,
-    required int? temaId,
-    required int limiteRodadas,
-    required DateTime dataInicioPartida,
-    required DateTime dataFimPartida,
+  static SupabaseClient get _supabase => Supabase.instance.client;
+
+  static Future<int> buscarTemaId(String codigoJogo, String nomeTema) async {
+    try {
+      final tema = await _supabase
+          .from('tema')
+          .select('id, jogo!inner(codigo)')
+          .eq('jogo.codigo', codigoJogo)
+          .ilike('nome_tema', nomeTema)
+          .eq('ativo', true)
+          .single();
+      return tema['id'];
+    } catch (e) {
+      debugPrint('ERRO SUPABASE: $e');
+      throw ErroApi('Tema "$nomeTema" não encontrado.');
+    }
+  }
+
+  static Future<List<Palavra>> buscarPalavras(int temaId) async {
+    try {
+      final linhas = await _supabase
+          .from('palavra')
+          .select('id, texto_palavra')
+          .eq('tema_id', temaId)
+          .eq('ativo', true);
+
+      return [
+        for (final linha in linhas)
+          Palavra(id: linha['id'], texto: linha['texto_palavra']),
+      ];
+    } catch (e) {
+      debugPrint('ERRO SUPABASE: $e');
+      throw ErroApi('Não foi possível carregar as palavras.');
+    }
+  }
+
+  static Future<void> salvarPartida({
+    required String codigoJogo,
+    required int temaId,
     required List<String> participantes,
-    required Map pontuacoesFinais,
+    required int limiteRodadas,
+    required List<RodadaJogada> rodadas,
   }) async {
-    final client = Supabase.instance.client;
-    final usuarioId = client.auth.currentUser?.id;
+    if (rodadas.isEmpty) return;
 
-    if (usuarioId == null) {
-      throw Exception('Usuário não autenticado para salvar a partida.');
-    }
+    try {
+      final jogo = await _supabase
+          .from('jogo')
+          .select('id')
+          .eq('codigo', codigoJogo)
+          .single();
 
-    final partidaInsert = await client
-        .from('partida')
-        .insert({
-          'usuario_id': usuarioId,
-          'jogo_id': jogoId,
-          'tema_id': temaId,
-          'tema_livre': null,
-          'quantidade_participantes': participantes.length,
-          'modo_jogo': 'NORMAL',
-          'limite_rodadas': limiteRodadas,
-          'status': 'ENCERRADA',
-          'data_inicio': dataInicioPartida.toUtc().toIso8601String(),
-          'data_fim': dataFimPartida.toUtc().toIso8601String(),
-        })
-        .select('id')
-        .single();
-
-    final partidaMap = partidaInsert as Map;
-    final partidaId = partidaMap['id'] is int
-        ? partidaMap['id'] as int
-        : int.parse(partidaMap['id'].toString());
-
-    final participantesPayload = [];
-    for (int i = 0; i < participantes.length; i++) {
-      participantesPayload.add({
-        'partida_id': partidaId,
-        'nome': participantes[i].trim(),
-        'ordem': i + 1,
-      });
-    }
-
-    final participantesInsert = await client
-        .from('participante')
-        .insert(participantesPayload)
-        .select('id, nome');
-
-    final participantesSalvos = participantesInsert as List;
-
-    int totalPontosPartida = 0;
-    for (final nome in participantes) {
-      final pts = (pontuacoesFinais[nome] ?? 0) as int;
-      if (pts > 0) {
-        totalPontosPartida += pts;
-      }
-    }
-
-    if (totalPontosPartida > 0) {
-      final rodadaResumoInsert = await client
-          .from('rodada')
+      final partida = await _supabase
+          .from('partida')
           .insert({
-            'partida_id': partidaId,
-            'palavra_id': null,
-            'participante_vez_id': null,
-            'numero': 1,
-            'status': 'ENCERRADA',
-            'resultado': 'ACERTOU',
-            'data_inicio': dataInicioPartida.toUtc().toIso8601String(),
-            'data_fim': dataFimPartida.toUtc().toIso8601String(),
+            'jogo_id': jogo['id'],
+            'tema_id': temaId,
+            'quantidade_participantes': participantes.length,
+            'limite_rodadas': limiteRodadas,
           })
           .select('id')
           .single();
+      final int partidaId = partida['id'];
 
-      final rodadaResumoMap = rodadaResumoInsert as Map;
-      final rodadaResumoId = rodadaResumoMap['id'] is int
-          ? rodadaResumoMap['id'] as int
-          : int.parse(rodadaResumoMap['id'].toString());
+      final nomeLogado =
+          (AuthService.usuarioAtual?.nome ?? '').trim().toLowerCase();
+      var posAnfitriao = participantes.indexWhere(
+        (nome) => nome.trim().toLowerCase() == nomeLogado,
+      );
+      if (posAnfitriao == -1) posAnfitriao = 0;
 
-      for (final rawP in participantesSalvos) {
-        final p = rawP as Map;
-        final nome = p['nome'].toString();
-        final pid =
-            p['id'] is int ? p['id'] as int : int.parse(p['id'].toString());
-        final pts = (pontuacoesFinais[nome] ?? 0) as int;
+      await _supabase
+          .from('participante')
+          .update({'nome': participantes[posAnfitriao]})
+          .eq('partida_id', partidaId)
+          .eq('ordem', 1);
 
-        if (pts > 0) {
-          await client.from('pontuacao').insert({
-            'rodada_id': rodadaResumoId,
-            'participante_id': pid,
-            'pontos': pts,
-            'motivo': 'PONTUACAO_FINAL',
-          });
+      final outros = [
+        for (var i = 0; i < participantes.length; i++)
+          if (i != posAnfitriao) participantes[i],
+      ];
+      await _supabase.from('participante').insert([
+        for (var i = 0; i < outros.length; i++)
+          {'partida_id': partidaId, 'nome': outros[i], 'ordem': i + 2},
+      ]);
+
+      await _supabase
+          .from('partida')
+          .update({'status': 'EM_ANDAMENTO'})
+          .eq('id', partidaId);
+
+      final linhas = await _supabase
+          .from('participante')
+          .select('id')
+          .eq('partida_id', partidaId)
+          .order('ordem');
+      final idsPorOrdem = [for (final l in linhas) l['id'] as int];
+
+      final idsParticipantes = [];
+      var proximo = 1;
+      for (var i = 0; i < participantes.length; i++) {
+        if (i == posAnfitriao) {
+          idsParticipantes.add(idsPorOrdem[0]);
+        } else {
+          idsParticipantes.add(idsPorOrdem[proximo]);
+          proximo++;
         }
       }
-    }
 
-    return partidaId;
+      for (var i = 0; i < rodadas.length; i++) {
+        final r = rodadas[i];
+        final participanteId = idsParticipantes[r.indiceJogador] as int;
+
+        final rodada = await _supabase
+            .from('rodada')
+            .insert({
+              'partida_id': partidaId,
+              'palavra_id': r.palavraId,
+              'participante_vez_id': participanteId,
+              'numero': i + 1,
+            })
+            .select('id')
+            .single();
+        final int rodadaId = rodada['id'];
+
+        await _supabase.from('rodada_participante').insert({
+          'rodada_id': rodadaId,
+          'participante_id': participanteId,
+        });
+
+        if (r.pontos > 0) {
+          await _supabase.from('pontuacao').insert({
+            'rodada_id': rodadaId,
+            'participante_id': participanteId,
+            'pontos': r.pontos,
+            'motivo': 'Acertou a palavra',
+          });
+        }
+
+        await _supabase
+            .from('rodada')
+            .update({'status': 'ENCERRADA', 'resultado': r.resultado})
+            .eq('id', rodadaId);
+      }
+
+      await _supabase
+          .from('partida')
+          .update({'status': 'ENCERRADA'})
+          .eq('id', partidaId);
+    } catch (e) {
+      debugPrint('ERRO SUPABASE: $e');
+      throw ErroApi('Não foi possível salvar a partida.');
+    }
   }
 }

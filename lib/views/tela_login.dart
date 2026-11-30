@@ -2,7 +2,6 @@
 import 'package:flutter/material.dart';
 import 'package:playzzo/widgets/playzzo_app_bar.dart';
 import 'tela_cadastro.dart';
-import 'tela_perfil.dart';
 import 'package:playzzo/services/auth_service.dart';
 import 'tela_alterar_senha.dart';
 import 'tela_selecao_jogo.dart';
@@ -48,9 +47,12 @@ class _TelaLoginState extends State<TelaLogin> {
     try {
       await AuthService.login(email, senha);
       if (!mounted) return;
-      Navigator.push(
-      context,
-      MaterialPageRoute(builder:(context) => const GameSelectionScreen()),
+      // pushReplacement: troca o login pela tela de jogos.
+      // Assim o "voltar" não leva de volta ao login com a pessoa logada,
+      // e a tela de jogos vira a primeira da pilha ("voltar ao menu" cai nela).
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(builder: (context) => const GameSelectionScreen()),
       );
     }
     on ErroApi catch(erro) {

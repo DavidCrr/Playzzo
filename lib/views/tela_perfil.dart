@@ -1,8 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:playzzo/services/auth_service.dart';
 import 'tela_alterar_senha.dart';
-import 'tela_game_quem_sou_eu.dart';
-import 'tela_jogo_impostor.dart';
+import 'tela_login.dart';
 
 const Color _azulPrimario = Color(0xFF1A4B9F);
 const Color _azulEscuro = Color(0xFF0A1B3F);
@@ -96,47 +95,6 @@ class _TelaPerfilState extends State<TelaPerfil> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 const SizedBox(height: 20),
-                Container (
-                child: Column(
-                  children: [
-                    Stack(
-                      clipBehavior: Clip.none,
-                      children: [
-                        const CircleAvatar(
-                          radius: 46,
-                          backgroundColor: _azulEscuro,
-                          child: Icon(Icons.person,
-                          color: Colors.white,
-                          size: 48,
-                          ),
-                        ),
-                        Positioned(
-                          bottom: 0,
-                          right: -4,
-                          child: GestureDetector(
-                            onTap: () => _mostrarMensagem('teste'),
-                            child: Container(
-                              width: 30,
-                              height: 30,
-                              decoration: BoxDecoration(
-                                color: _azulPrimario,
-                                shape: BoxShape.circle,
-                                border:
-                                  Border.all(color: Colors.white, width: 3),
-                              ),
-                              child: const Icon(Icons.edit,
-                                color: Colors.white,
-                                size: 14,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 12),
                 const Text(
                   'Dados pessoais',
                   style: TextStyle(
@@ -249,28 +207,17 @@ class _TelaPerfilState extends State<TelaPerfil> {
                 TextButton(
                   onPressed: () async {
                     await AuthService.logout();
-                    if (context.mounted) Navigator.pop(context);
+                    // Abre o login e apaga todas as telas anteriores da pilha
+                    if (context.mounted) {
+                      Navigator.pushAndRemoveUntil(
+                        context,
+                        MaterialPageRoute(
+                            builder: (context) => const TelaLogin()),
+                        (rota) => false,
+                      );
+                    }
                   },
                   child: const Text('Sair da conta'),
-                ),
-                const SizedBox(height: 12),
-                OutlinedButton(
-                  onPressed: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                        builder: (context) => const TelaQuemSouEu()),
-                  ),
-                  child: const Text('Testar: Quem Sou Eu'),
-                ),
-                const SizedBox(height: 10),
-                OutlinedButton.icon(
-                  onPressed: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                        builder: (context) => const TelaJogoImpostor()),
-                  ),
-                  icon: const Icon(Icons.theater_comedy),
-                  label: const Text('Testar: Jogo Impostor'),
                 ),
               ],
             ),

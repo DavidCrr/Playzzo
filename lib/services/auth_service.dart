@@ -1,4 +1,4 @@
-
+import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:playzzo/models/usuario.dart';
 
@@ -13,6 +13,7 @@ class AuthService {
   static Usuario? usuarioAtual;
   //Traduz os erros do supabase
   static ErroApi _erro(Object e) {
+    debugPrint('ERRO SUPABASE: $e'); // mostra o erro real no console
     if (e is ErroApi) return e;
 
     if (e is AuthException) {
@@ -24,7 +25,7 @@ class AuthService {
         return ErroApi('Este e-mail já está cadastrado.');
       }
       if (msg.contains('password should be')) {
-        return ErroApi('Senha fraca: use no mínimo 6 caracteres.');
+        return ErroApi('Senha fraca: use no mínimo 8 caracteres.');
       }
       if (msg.contains('different from the old')) {
         return ErroApi('A nova senha deve ser diferente da atual.');

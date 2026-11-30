@@ -2,8 +2,10 @@ import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
-import '../services/partida_service.dart';
+import 'package:playzzo/models/palavra.dart';
+import 'package:playzzo/models/rodada_jogada.dart';
+import 'package:playzzo/services/auth_service.dart';
+import 'package:playzzo/services/partida_service.dart';
 
 const Color azulCobalto = Color(0xFF1A4B9F);
 const Color azulCeleste = Color(0xFF72BBE0);
@@ -35,14 +37,13 @@ class MimicaGameScreen extends StatefulWidget {
 class _MimicaGameScreenState extends State<MimicaGameScreen> {
   final Random _random = Random();
   final Map _pontuacoes = {};
+  final List _rodadasJogadas = [];
 
   List _palavrasDoTema = [];
   List _palavrasRestantes = [];
-  int? _jogoMimicaId;
   int? _temaIdAtivo;
   String _temaAtivo = '';
-  int? _palavraAtualId;
-  String _palavraAtual = '';
+  Palavra? _palavraAtual;
   String? _mensagemErroBanco;
   bool _carregandoDados = true;
   bool _salvandoPartida = false;
@@ -51,7 +52,6 @@ class _MimicaGameScreenState extends State<MimicaGameScreen> {
   int _indiceJogadorAtual = 0;
   late int _tempoInicialSegundos;
   late int _segundosRestantes;
-  late DateTime _inicioPartida;
   Timer? _timer;
   bool _rodando = false;
 
@@ -61,118 +61,30 @@ class _MimicaGameScreenState extends State<MimicaGameScreen> {
     return 60;
   }
 
-  int? _converterParaInt(dynamic valor) {
-    if (valor == null) return null;
-    if (valor is int) return valor;
-    return int.tryParse(valor.toString());
-  }
-
-  Future<int?> _buscarJogoMimicaId(SupabaseClient client) async {
-    final jogosRes = await client
-        .from('jogo')
-        .select('id, codigo, nome')
-        .eq('ativo', true);
-
-    final jogos = jogosRes as List;
-
-    for (final rawJogo in jogos) {
-      final jogo = rawJogo as Map;
-      final codigo = (jogo['codigo'] ?? '').toString().trim().toUpperCase();
-      final nome = (jogo['nome'] ?? '').toString().trim().toLowerCase();
-      if (codigo == 'MIMICA' ||
-          codigo == 'MÍMICA' ||
-          nome.contains('mimica') ||
-          nome.contains('mímica')) {
-        return _converterParaInt(jogo['id']);
-      }
-    }
-
-    return null;
-  }
-
   Future<void> _carregarTemaEPalavrasDoBanco() async {
     try {
-      final client = Supabase.instance.client;
-      _jogoMimicaId = await _buscarJogoMimicaId(client);
-
-      int? temaIdResolvido = widget.temaId;
-      String nomeTemaResolvido =
+      final nomeTemaResolvido =
           widget.tema.trim().isNotEmpty ? widget.tema.trim() : 'Geral';
+      final temaIdResolvido = widget.temaId ??
+          await PartidaService.buscarTemaId('MIMICA', nomeTemaResolvido);
 
-      if (temaIdResolvido == null) {
-        var queryTemas = client
-            .from('tema')
-            .select('id, jogo_id, nome_tema')
-            .eq('ativo', true);
-
-        if (_jogoMimicaId != null) {
-          queryTemas = queryTemas.eq('jogo_id', _jogoMimicaId!);
-        }
-
-        final temasRes = await queryTemas;
-        final temas = temasRes as List;
-
-        Map? temaEncontrado;
-        if (widget.tema.trim().isNotEmpty) {
-          for (final rawT in temas) {
-            final t = rawT as Map;
-            final nomeTema = (t['nome_tema'] ?? '').toString().trim();
-            if (nomeTema.toLowerCase() == widget.tema.trim().toLowerCase()) {
-              temaEncontrado = t;
-              break;
-            }
-          }
-        }
-
-        temaEncontrado ??= temas.isNotEmpty ? temas.first as Map : null;
-
-        if (temaEncontrado != null) {
-          temaIdResolvido = _converterParaInt(temaEncontrado['id']);
-          nomeTemaResolvido =
-              (temaEncontrado['nome_tema'] ?? nomeTemaResolvido).toString();
-        }
-      }
+      final palavras = await PartidaService.buscarPalavras(temaIdResolvido);
 
       _temaIdAtivo = temaIdResolvido;
       _temaAtivo = nomeTemaResolvido;
+      _palavrasDoTema = palavras;
 
-      if (_temaIdAtivo == null) {
-        _mensagemErroBanco = 'Nenhum tema encontrado no banco para Mímica.';
+      if (_palavrasDoTema.isEmpty) {
+        _mensagemErroBanco =
+            'Nenhuma palavra ativa encontrada para o tema "$_temaAtivo".';
       } else {
-        final palavrasRes = await client
-            .from('palavra')
-            .select('id, texto_palavra')
-            .eq('tema_id', _temaIdAtivo!)
-            .eq('ativo', true);
-
-        final rawPalavras = palavrasRes as List;
-        final filtradas = [];
-
-        for (final rawP in rawPalavras) {
-          final p = rawP as Map;
-          final texto = (p['texto_palavra'] ?? '').toString().trim();
-          if (texto.isNotEmpty) {
-            filtradas.add({
-              'id': _converterParaInt(p['id']),
-              'texto_palavra': texto,
-            });
-          }
-        }
-
-        _palavrasDoTema = filtradas;
-
-        if (_palavrasDoTema.isEmpty) {
-          _mensagemErroBanco =
-              'Nenhuma palavra ativa encontrada no banco para o tema "$_temaAtivo".';
-        }
+        _palavrasRestantes = List.from(_palavrasDoTema)..shuffle(_random);
+        _sortearNovaPalavra();
       }
+    } on ErroApi catch (e) {
+      _mensagemErroBanco = e.mensagem;
     } catch (e) {
-      _mensagemErroBanco = 'Erro ao buscar dados no Supabase: $e';
-    }
-
-    if (_palavrasDoTema.isNotEmpty) {
-      _palavrasRestantes = List.from(_palavrasDoTema)..shuffle(_random);
-      _sortearNovaPalavra();
+      _mensagemErroBanco = 'Erro ao carregar dados da partida: $e';
     }
 
     if (mounted) {
@@ -184,8 +96,7 @@ class _MimicaGameScreenState extends State<MimicaGameScreen> {
 
   void _sortearNovaPalavra() {
     if (_palavrasDoTema.isEmpty) {
-      _palavraAtualId = null;
-      _palavraAtual = '';
+      _palavraAtual = null;
       return;
     }
 
@@ -193,21 +104,20 @@ class _MimicaGameScreenState extends State<MimicaGameScreen> {
       _palavrasRestantes = List.from(_palavrasDoTema)..shuffle(_random);
     }
 
-    final palavraAnteriorId = _palavraAtualId;
-    var escolhida = _palavrasRestantes.removeLast() as Map;
+    final palavraAnteriorId = _palavraAtual?.id;
+    var escolhida = _palavrasRestantes.removeLast() as Palavra;
 
-    if (escolhida['id'] == palavraAnteriorId && _palavrasRestantes.isNotEmpty) {
-      final alternativa = _palavrasRestantes.removeLast() as Map;
+    if (escolhida.id == palavraAnteriorId && _palavrasRestantes.isNotEmpty) {
+      final alternativa = _palavrasRestantes.removeLast() as Palavra;
       _palavrasRestantes.add(escolhida);
       escolhida = alternativa;
     }
 
-    _palavraAtualId = _converterParaInt(escolhida['id']);
-    _palavraAtual = (escolhida['texto_palavra'] ?? '').toString();
+    _palavraAtual = escolhida;
   }
 
   void _iniciarTurno() {
-    if (_rodando || _carregandoDados || _palavraAtual.isEmpty) return;
+    if (_rodando || _carregandoDados || _palavraAtual == null) return;
     setState(() {
       _rodando = true;
       _palavraVisivel = true;
@@ -239,7 +149,17 @@ class _MimicaGameScreenState extends State<MimicaGameScreen> {
   }
 
   void _pularPalavra() {
-    if (!_rodando) return;
+    if (!_rodando || _palavraAtual == null) return;
+
+    _rodadasJogadas.add(
+      RodadaJogada(
+        palavraId: _palavraAtual!.id,
+        indiceJogador: _indiceJogadorAtual,
+        resultado: 'PULOU',
+        pontos: 0,
+      ),
+    );
+
     setState(() {
       _sortearNovaPalavra();
     });
@@ -255,18 +175,31 @@ class _MimicaGameScreenState extends State<MimicaGameScreen> {
         ? widget.participantes[_indiceJogadorAtual]
         : 'Jogador';
 
+    final palavraTexto = _palavraAtual?.texto ?? '';
+
+    if (_palavraAtual != null) {
+      _rodadasJogadas.add(
+        RodadaJogada(
+          palavraId: _palavraAtual!.id,
+          indiceJogador: _indiceJogadorAtual,
+          resultado: acertou ? 'ACERTOU' : 'TEMPO_ESGOTADO',
+          pontos: acertou ? 100 : 0,
+        ),
+      );
+    }
+
     if (acertou && widget.participantes.isNotEmpty) {
       setState(() {
-        _pontuacoes[mimico] = ((_pontuacoes[mimico] ?? 0) as int) + 1;
+        _pontuacoes[mimico] = ((_pontuacoes[mimico] ?? 0) as int) + 100;
       });
     }
 
     final atingiuLimiteRodadas = _rodadaAtual >= widget.limiteRodadas;
 
     final mensagem = acertou
-        ? '$mimico marcou +1 ponto com a palavra "$_palavraAtual".'
+        ? '$mimico marcou +100 pontos com a palavra "$palavraTexto".'
         : tempoEsgotado
-            ? 'O tempo acabou! A palavra era "$_palavraAtual".'
+            ? 'O tempo acabou! A palavra era "$palavraTexto".'
             : 'Rodada encerrada para $mimico.';
 
     showDialog(
@@ -343,25 +276,25 @@ class _MimicaGameScreenState extends State<MimicaGameScreen> {
     String statusSalvamento = 'Partida salva no histórico!';
 
     try {
-      final client = Supabase.instance.client;
-      _jogoMimicaId ??= await _buscarJogoMimicaId(client);
-
-      if (_jogoMimicaId == null) {
-        statusSalvamento =
-            'Não foi possível identificar o jogo Mímica no banco.';
+      if (_temaIdAtivo == null) {
+        statusSalvamento = 'Tema não identificado para salvar a partida.';
       } else {
-        await PartidaService.salvarResumoPartida(
-          jogoId: _jogoMimicaId!,
-          temaId: _temaIdAtivo,
-          limiteRodadas: widget.limiteRodadas,
-          dataInicioPartida: _inicioPartida,
-          dataFimPartida: DateTime.now(),
+        final rodadasTipadas = [
+          for (final item in _rodadasJogadas) item as RodadaJogada,
+        ];
+
+        await PartidaService.salvarPartida(
+          codigoJogo: 'MIMICA',
+          temaId: _temaIdAtivo!,
           participantes: widget.participantes,
-          pontuacoesFinais: _pontuacoes,
+          limiteRodadas: widget.limiteRodadas,
+          rodadas: rodadasTipadas,
         );
       }
+    } on ErroApi catch (e) {
+      statusSalvamento = e.mensagem;
     } catch (e) {
-      statusSalvamento = 'Aviso: não foi possível salvar no histórico ($e).';
+      statusSalvamento = 'Aviso: não foi possível salvar no histórico.';
     }
 
     if (!mounted) return;
@@ -449,7 +382,6 @@ class _MimicaGameScreenState extends State<MimicaGameScreen> {
   @override
   void initState() {
     super.initState();
-    _inicioPartida = DateTime.now();
     for (final nome in widget.participantes) {
       _pontuacoes[nome] = 0;
     }
@@ -713,7 +645,7 @@ class _MimicaGameScreenState extends State<MimicaGameScreen> {
                                           ),
                                           child: Text(
                                             _palavraVisivel
-                                                ? _palavraAtual
+                                                ? (_palavraAtual?.texto ?? '')
                                                 : '• • • • •',
                                             textAlign: TextAlign.center,
                                             style: TextStyle(
