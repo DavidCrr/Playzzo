@@ -7,6 +7,12 @@ import 'package:playzzo/services/auth_service.dart';
 class PartidaService {
   static SupabaseClient get _supabase => Supabase.instance.client;
 
+  static String? _obterUsuarioId() {
+    final idAuth = _supabase.auth.currentUser?.id;
+    if (idAuth != null && idAuth.isNotEmpty) return idAuth;
+    return AuthService.usuarioAtual?.id;
+  }
+
   static Future<int> buscarTemaId(String codigoJogo, String nomeTema) async {
     try {
       final tema = await _supabase
@@ -57,14 +63,18 @@ class PartidaService {
           .eq('codigo', codigoJogo)
           .single();
 
+      final usuarioId = _obterUsuarioId();
+      final dadosPartida = {
+        'jogo_id': jogo['id'],
+        'tema_id': temaId,
+        'quantidade_participantes': participantes.length,
+        'limite_rodadas': limiteRodadas,
+        if (usuarioId != null) 'usuario_id': usuarioId,
+      };
+
       final partida = await _supabase
           .from('partida')
-          .insert({
-            'jogo_id': jogo['id'],
-            'tema_id': temaId,
-            'quantidade_participantes': participantes.length,
-            'limite_rodadas': limiteRodadas,
-          })
+          .insert(dadosPartida)
           .select('id')
           .single();
       final int partidaId = partida['id'];
@@ -156,7 +166,112 @@ class PartidaService {
           .eq('id', partidaId);
     } catch (e) {
       debugPrint('ERRO SUPABASE: $e');
-      throw ErroApi('Não foi possível salvar a partida.');
+      throw ErroApi('Não foi possível salvar a partida: $e');
+    }
+  }
+
+  static Future<List> buscarHistoricoPartidas() async {
+    try {
+      final usuarioId = _obterUsuarioId();
+      if (usuarioId == null || usuarioId.isEmpty) {
+        return [];
+      }
+
+      final linhas = await _supabase
+          .from('partida')
+          .select('id, limite_rodadas, data_fim, jogo(nome)')
+          .eq('usuario_id', usuarioId)
+          .eq('status', 'ENCERRADA')
+          .order('id', ascending: false);
+
+      final historico = [];
+
+      for (final rawPartida in linhas) {
+        final partida = rawPartida as Map;
+        final partidaId = partida['id'];
+        final jogoMap = partida['jogo'] as Map?;
+        final nomeJogo = (jogoMap?['nome'] ?? 'Jogo').toString();
+
+        final participantesLinhas = await _supabase
+            .from('participante')
+            .select('id, nome, ordem')
+            .eq('partida_id', partidaId)
+            .order('ordem');
+
+        final pontosPorId = {};
+        final nomesParticipantes = [];
+
+        for (final rawP in participantesLinhas) {
+          final p = rawP as Map;
+          final pid = p['id'];
+          final nome = (p['nome'] ?? '').toString();
+          pontosPorId[pid] = 0;
+          nomesParticipantes.add(nome);
+        }
+
+        final rodadasLinhas = await _supabase
+            .from('rodada')
+            .select('id')
+            .eq('partida_id', partidaId);
+
+        final idsRodadas = [
+          for (final rawR in rodadasLinhas) (rawR as Map)['id'],
+        ];
+
+        if (idsRodadas.isNotEmpty) {
+          final pontuacoesLinhas = await _supabase
+              .from('pontuacao')
+              .select('participante_id, pontos')
+              .inFilter('rodada_id', idsRodadas);
+
+          for (final rawPt in pontuacoesLinhas) {
+            final pt = rawPt as Map;
+            final pid = pt['participante_id'];
+            final pts = (pt['pontos'] as int?) ?? 0;
+            if (pontosPorId.containsKey(pid)) {
+              pontosPorId[pid] = (pontosPorId[pid] as int) + pts;
+            }
+          }
+        }
+
+        final ranking = [];
+        for (final rawP in participantesLinhas) {
+          final p = rawP as Map;
+          final pid = p['id'];
+          final nome = (p['nome'] ?? '').toString();
+          ranking.add({
+            'nome': nome,
+            'pontos': (pontosPorId[pid] as int?) ?? 0,
+          });
+        }
+
+        ranking.sort(
+          (a, b) =>
+              ((b as Map)['pontos'] as int).compareTo((a as Map)['pontos'] as int),
+        );
+
+        final maiorPontuacao = ranking.isEmpty
+            ? 0
+            : ((ranking.first as Map)['pontos'] as int);
+        final vencedores = [
+          for (final item in ranking)
+            if (((item as Map)['pontos'] as int) == maiorPontuacao &&
+                maiorPontuacao > 0)
+              (item as Map)['nome'].toString(),
+        ];
+
+        historico.add({
+          'jogo': nomeJogo,
+          'participantes': nomesParticipantes,
+          'vencedores': vencedores,
+          'pontuacaoVencedor': maiorPontuacao,
+        });
+      }
+
+      return historico;
+    } catch (e) {
+      debugPrint('ERRO SUPABASE: $e');
+      throw ErroApi('Não foi possível carregar o histórico: $e');
     }
   }
 }
