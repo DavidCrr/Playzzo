@@ -4,6 +4,8 @@ import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:playzzo/models/palavra.dart';
+import 'package:playzzo/models/rodada_jogada.dart';
 import 'package:playzzo/services/partida_service.dart';
 import 'package:playzzo/widgets/playzzo_app_bar.dart';
 import '../models/resultado_jogo.dart';
@@ -59,6 +61,7 @@ class _TelaJogoBombaState extends State<TelaJogoBomba> with WidgetsBindingObserv
 
   FaseBomba _fase = FaseBomba.pronto;
   bool _carregando = true;
+  int? _temaId;
   int _rodadaAtual = 1;
   int _indiceAtual = 0;
   int _msRestantes = 0;
@@ -66,7 +69,9 @@ class _TelaJogoBombaState extends State<TelaJogoBomba> with WidgetsBindingObserv
   bool _somLigado = true;
   bool _batidaTic = true; // Alterna tic/tac e o pulso da bomba
   late List<int> _explosoes; // Quantas vezes cada jogador explodiu
+  List<Palavra> _palavrasBanco = [];
   List<String> _categorias = [];
+  final List<RodadaJogada> _rodadasJogadas = [];
 
   // Banco local de categorias por tema (fallback caso offline ou sem dados no Supabase)
   static const Map<String, List<String>> _bancoCategorias = {
@@ -126,26 +131,28 @@ class _TelaJogoBombaState extends State<TelaJogoBomba> with WidgetsBindingObserv
   }
 
   Future<void> _carregarCategoriasDoBanco() async {
-    List<String> carregadas = [];
+    List<Palavra> palavrasCarregadas = [];
     try {
       final temaId = widget.temaId ??
           await PartidaService.buscarTemaId('BOMBA_RELOGIO', widget.tema);
-      final palavras = await PartidaService.buscarPalavras(temaId);
-      carregadas = [for (final p in palavras) p.texto];
+      palavrasCarregadas = List<Palavra>.from(
+        await PartidaService.buscarPalavras(temaId),
+      )..shuffle(_random);
+      _temaId = temaId;
     } catch (e) {
       debugPrint('Bomba Relógio [Fallback local]: $e');
+      _temaId = null;
     }
 
-    if (carregadas.isEmpty) {
-      carregadas = List<String>.from(
-        _bancoCategorias[widget.tema] ?? _bancoCategorias['Fatos do Cotidiano']!,
-      );
-    }
-
-    carregadas.shuffle(_random);
+    final List<String> carregadas = palavrasCarregadas.isNotEmpty
+        ? [for (final p in palavrasCarregadas) p.texto]
+        : (List<String>.from(
+            _bancoCategorias[widget.tema] ?? _bancoCategorias['Fatos do Cotidiano']!,
+          )..shuffle(_random));
 
     if (!mounted) return;
     setState(() {
+      _palavrasBanco = palavrasCarregadas;
       _categorias = carregadas;
       _carregando = false;
     });
@@ -230,6 +237,27 @@ class _TelaJogoBombaState extends State<TelaJogoBomba> with WidgetsBindingObserv
     if (!mounted) return;
     HapticFeedback.heavyImpact();
     if (_somLigado) _somExplosao.play(AssetSource('sons/explosao.wav'));
+
+    // Registra a rodada em memória para gravar no Supabase ao final da partida
+    if (_palavrasBanco.isNotEmpty) {
+      final palavraRodada =
+          _palavrasBanco[(_rodadaAtual - 1) % _palavrasBanco.length];
+      final pontosRodada = <int, int>{
+        for (int i = 0; i < _jogadores.length; i++)
+          i: i == _indiceAtual ? 0 : 100,
+      };
+      _rodadasJogadas.add(
+        RodadaJogada(
+          palavraId: palavraRodada.id,
+          indiceJogador: _indiceAtual,
+          resultado: 'TEMPO_ESGOTADO',
+          pontos: 0,
+          pontosPorJogador: pontosRodada,
+          motivo: 'Sobreviveu à bomba',
+        ),
+      );
+    }
+
     setState(() {
       _explosoes[_indiceAtual]++;
       _fase = FaseBomba.explodiu;
@@ -250,6 +278,8 @@ class _TelaJogoBombaState extends State<TelaJogoBomba> with WidgetsBindingObserv
   }
 
   void _irParaRanking() {
+    _salvarPartidaNoBanco();
+
     final totalRodadas = widget.limiteRodadas;
     final menosExplosoes = _explosoes.reduce(min);
     final indicePerdedor = _explosoes.indexOf(_explosoes.reduce(max));
@@ -294,6 +324,27 @@ class _TelaJogoBombaState extends State<TelaJogoBomba> with WidgetsBindingObserv
         ),
       ),
     );
+  }
+
+  /// Grava a partida da Bomba Relógio no Supabase (partida, participante, rodada, rodada_participante e pontuacao)
+  Future<void> _salvarPartidaNoBanco() async {
+    if (_temaId == null || _rodadasJogadas.isEmpty) return;
+
+    final mensageiro = ScaffoldMessenger.of(context);
+    try {
+      await PartidaService.salvarPartida(
+        codigoJogo: 'BOMBA_RELOGIO',
+        temaId: _temaId!,
+        participantes: _jogadores,
+        limiteRodadas: widget.limiteRodadas,
+        rodadas: List.of(_rodadasJogadas),
+      );
+      mensageiro.showSnackBar(
+        const SnackBar(content: Text('Partida salva no histórico!')),
+      );
+    } catch (e) {
+      debugPrint('Bomba Relógio [Aviso ao salvar]: $e');
+    }
   }
 
   // =========================================================================
