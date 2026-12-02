@@ -140,18 +140,42 @@ class PartidaService {
             .single();
         final int rodadaId = rodada['id'];
 
-        await _supabase.from('rodada_participante').insert({
-          'rodada_id': rodadaId,
-          'participante_id': participanteId,
-        });
+        // 9b e 9c. Registra participantes e pontos da rodada
+        if (r.pontosPorJogador != null) {
+          // Modo multi-jogador (Impostor e Bomba Relógio): vários participam/pontuam na mesma rodada
+          await _supabase.from('rodada_participante').insert([
+            for (final idx in r.pontosPorJogador!.keys)
+              {'rodada_id': rodadaId, 'participante_id': idsParticipantes[idx]},
+          ]);
 
-        if (r.pontos > 0) {
-          await _supabase.from('pontuacao').insert({
+          final lancamentos = [
+            for (final entry in r.pontosPorJogador!.entries)
+              if (entry.value > 0)
+                {
+                  'rodada_id': rodadaId,
+                  'participante_id': idsParticipantes[entry.key],
+                  'pontos': entry.value,
+                  'motivo': r.motivo,
+                },
+          ];
+          if (lancamentos.isNotEmpty) {
+            await _supabase.from('pontuacao').insert(lancamentos);
+          }
+        } else {
+          // Modo 1 jogador por rodada (Quem Sou Eu / Mímica): comportamento original preservado
+          await _supabase.from('rodada_participante').insert({
             'rodada_id': rodadaId,
             'participante_id': participanteId,
-            'pontos': r.pontos,
-            'motivo': 'Acertou a palavra',
           });
+
+          if (r.pontos > 0) {
+            await _supabase.from('pontuacao').insert({
+              'rodada_id': rodadaId,
+              'participante_id': participanteId,
+              'pontos': r.pontos,
+              'motivo': r.motivo,
+            });
+          }
         }
 
         await _supabase
