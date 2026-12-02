@@ -156,15 +156,6 @@ class _MimicaGameScreenState extends State<MimicaGameScreen> {
   void _pularPalavra() {
     if (!_rodando || _palavraAtual == null) return;
 
-    _rodadasJogadas.add(
-      RodadaJogada(
-        palavraId: _palavraAtual!.id,
-        indiceJogador: _indiceJogadorAtual,
-        resultado: 'PULOU',
-        pontos: 0,
-      ),
-    );
-
     setState(() {
       _sortearNovaPalavra();
     });
@@ -306,7 +297,7 @@ class _MimicaGameScreenState extends State<MimicaGameScreen> {
       } else {
         final rodadasTipadas = [
           for (final item in _rodadasJogadas) item as RodadaJogada,
-        ];
+        ].take(widget.limiteRodadas).toList();
 
         await PartidaService.salvarPartida(
           codigoJogo: 'MIMICA',
@@ -334,11 +325,11 @@ class _MimicaGameScreenState extends State<MimicaGameScreen> {
   }
 
   void _mostrarResultadoFinal(String statusSalvamento) {
-  setState(() {
-    _statusSalvamentoFinal = statusSalvamento;
-    _partidaEncerrada = true;
-  });
-}
+    setState(() {
+      _statusSalvamentoFinal = statusSalvamento;
+      _partidaEncerrada = true;
+    });
+  }
 
   @override
   void initState() {
@@ -365,9 +356,9 @@ class _MimicaGameScreenState extends State<MimicaGameScreen> {
         ? widget.participantes[_indiceJogadorAtual]
         : 'Jogador';
 
-  if (_partidaEncerrada) {
+    if (_partidaEncerrada) {
       return _buildTelaFimDeJogo();
-  }
+    }
 
     return Scaffold(
       backgroundColor: const Color(0xFFF5F7FA),
@@ -799,7 +790,7 @@ class _MimicaGameScreenState extends State<MimicaGameScreen> {
       ),
     );
   }
-  
+
   Widget _buildTelaFimDeJogo() {
     final entradas = [];
     for (final nome in widget.participantes) {
