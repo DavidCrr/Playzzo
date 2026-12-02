@@ -49,7 +49,8 @@ class PartidaService {
 
   static Future<void> salvarPartida({
     required String codigoJogo,
-    required int temaId,
+    int? temaId,
+    String? temaLivre,
     required List<String> participantes,
     required int limiteRodadas,
     required List<RodadaJogada> rodadas,
@@ -66,7 +67,8 @@ class PartidaService {
       final usuarioId = _obterUsuarioId();
       final dadosPartida = {
         'jogo_id': jogo['id'],
-        'tema_id': temaId,
+        if (temaId != null) 'tema_id': temaId,
+        if (temaLivre != null) 'tema_livre': temaLivre,
         'quantidade_participantes': participantes.length,
         'limite_rodadas': limiteRodadas,
         if (usuarioId != null) 'usuario_id': usuarioId,
@@ -132,7 +134,7 @@ class PartidaService {
             .from('rodada')
             .insert({
               'partida_id': partidaId,
-              'palavra_id': r.palavraId,
+              if (r.palavraId != null) 'palavra_id': r.palavraId,
               'participante_vez_id': participanteId,
               'numero': i + 1,
             })
