@@ -7,6 +7,8 @@ class RodadaJogada {
   final int pontos; // pontos do jogador da vez (usado quando só 1 jogador pontua)
   final Map<int, int>? pontosPorJogador; // opcional: pontos de vários jogadores na mesma rodada
   final String motivo; // descrição gravada na tabela pontuacao
+  final int? indiceImpostor; // opcional (Impostor): índice de quem era o impostor
+  final int? indiceAcusado; // opcional (Impostor): índice de quem a mesa acusou
 
   RodadaJogada({
     this.palavraId,
@@ -15,5 +17,7 @@ class RodadaJogada {
     required this.pontos,
     this.pontosPorJogador,
     this.motivo = 'Acertou a palavra',
+    this.indiceImpostor,
+    this.indiceAcusado,
   });
 }

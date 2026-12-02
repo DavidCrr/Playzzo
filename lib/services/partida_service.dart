@@ -145,9 +145,22 @@ class PartidaService {
         // 9b e 9c. Registra participantes e pontos da rodada
         if (r.pontosPorJogador != null) {
           // Modo multi-jogador (Impostor e Bomba Relógio): vários participam/pontuam na mesma rodada
+          final agora = DateTime.now().toIso8601String();
           await _supabase.from('rodada_participante').insert([
             for (final idx in r.pontosPorJogador!.keys)
-              {'rodada_id': rodadaId, 'participante_id': idsParticipantes[idx]},
+              {
+                'rodada_id': rodadaId,
+                'participante_id': idsParticipantes[idx],
+                if (r.indiceImpostor != null) ...{
+                  'papel': idx == r.indiceImpostor ? 'IMPOSTOR' : 'JOGADOR',
+                  'ordem_revelacao': idx + 1,
+                  'voto_em_participante_id': idsParticipantes[
+                      r.indiceAcusado != null && r.indiceAcusado != idx
+                          ? r.indiceAcusado!
+                          : (idx + 1) % idsParticipantes.length],
+                  'data_voto': agora,
+                },
+              },
           ]);
 
           final lancamentos = [

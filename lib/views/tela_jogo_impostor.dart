@@ -259,6 +259,8 @@ class _TelaJogoImpostorState extends State<TelaJogoImpostor> {
             motivo: acertaramOImpostor
                 ? 'Mesa descobriu o impostor'
                 : 'Impostor enganou a mesa',
+            indiceImpostor: _indiceImpostor,
+            indiceAcusado: _jogadorAcusadoIndex,
           ),
         ],
       );
