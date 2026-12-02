@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:playzzo/widgets/playzzo_app_bar.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:playzzo/widgets/playzzo_app_bar.dart';
 import 'tela_config_jogo.dart';
+import 'tela_historico.dart';
 import 'tela_perfil.dart';
 
 const Color azulCobalto = Color(0xFF1A4B9F);
@@ -149,19 +150,9 @@ class GameSelectionScreen extends StatefulWidget {
 class _GameSelectionScreenState extends State<GameSelectionScreen> {
   int _indiceAtual = 0;
 
-
   Widget _buildConteudoAba() {
     if (_indiceAtual == 1) {
-      return const Center(
-        child: Text(
-          'Histórico de partidas',
-          style: TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.w700,
-            color: azulMarinho,
-          ),
-        ),
-      );
+      return const TelaHistorico();
     }
 
     if (_indiceAtual == 2) {
@@ -300,7 +291,7 @@ class _GameSelectionScreenState extends State<GameSelectionScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: const Color(0xFFF5F7FA),
-            appBar: const PlayzzoAppBar(),
+      appBar: const PlayzzoAppBar(),
       body: _buildConteudoAba(),
       bottomNavigationBar: BottomNavigationBar(
         type: BottomNavigationBarType.fixed,

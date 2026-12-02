@@ -2,24 +2,24 @@ import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:playzzo/models/palavra.dart';
 import 'package:playzzo/models/rodada_jogada.dart';
-import 'package:playzzo/services/auth_service.dart'; // ErroApi e usuário logado
+import 'package:playzzo/services/auth_service.dart';
 
 class PartidaService {
   static SupabaseClient get _supabase => Supabase.instance.client;
 
-  // =====================================
-  // BUSCAR O ID DE UM TEMA PELO NOME
-  // (usado quando a tela não recebe o temaId)
-  // =====================================
+  static String? _obterUsuarioId() {
+    final idAuth = _supabase.auth.currentUser?.id;
+    if (idAuth != null && idAuth.isNotEmpty) return idAuth;
+    return AuthService.usuarioAtual?.id;
+  }
+
   static Future<int> buscarTemaId(String codigoJogo, String nomeTema) async {
     try {
-      // SELECT t.id FROM tema t JOIN jogo j ON j.id = t.jogo_id
-      //  WHERE j.codigo = '...' AND t.nome_tema = '...' AND t.ativo
       final tema = await _supabase
           .from('tema')
           .select('id, jogo!inner(codigo)')
           .eq('jogo.codigo', codigoJogo)
-          .ilike('nome_tema', nomeTema) // ignora maiúsculas/minúsculas
+          .ilike('nome_tema', nomeTema)
           .eq('ativo', true)
           .single();
       return tema['id'];
@@ -29,12 +29,8 @@ class PartidaService {
     }
   }
 
-  // =====================================
-  // PUXA AS PALAVRAS NO BANCO DE UM DETERMINADO TEMA
-  // =====================================
   static Future<List<Palavra>> buscarPalavras(int temaId) async {
     try {
-      // SELECT id, texto_palavra FROM palavra WHERE tema_id = ... AND ativo
       final linhas = await _supabase
           .from('palavra')
           .select('id, texto_palavra')
@@ -51,58 +47,51 @@ class PartidaService {
     }
   }
 
-  // =====================================
-  // SALVAR A PARTIDA INTEIRA (no fim do jogo)
-  // A ordem dos passos é a que os triggers do banco exigem.
-  // =====================================
   static Future<void> salvarPartida({
-    required String codigoJogo, // ex.: 'QUEM_SOU_EU'
+    required String codigoJogo,
     required int temaId,
-    required List<String> participantes, // nomes digitados, anfitrião incluído
+    required List<String> participantes,
     required int limiteRodadas,
     required List<RodadaJogada> rodadas,
   }) async {
-    if (rodadas.isEmpty) return; // ninguém jogou: nada para salvar
+    if (rodadas.isEmpty) return;
 
     try {
-      // 1. Busca o id do jogo pelo código
       final jogo = await _supabase
           .from('jogo')
           .select('id')
           .eq('codigo', codigoJogo)
           .single();
 
-      // 2. Cria a partida (status CONFIGURANDO).
-      //    O banco preenche usuario_id com o usuário logado e
-      //    cadastra o anfitrião como participante de ordem 1 (trigger).
+      final usuarioId = _obterUsuarioId();
+      final dadosPartida = {
+        'jogo_id': jogo['id'],
+        'tema_id': temaId,
+        'quantidade_participantes': participantes.length,
+        'limite_rodadas': limiteRodadas,
+        if (usuarioId != null) 'usuario_id': usuarioId,
+      };
+
       final partida = await _supabase
           .from('partida')
-          .insert({
-            'jogo_id': jogo['id'],
-            'tema_id': temaId,
-            'quantidade_participantes': participantes.length,
-            'limite_rodadas': limiteRodadas,
-          })
-          .select('id') // devolve o id que o banco gerou
+          .insert(dadosPartida)
+          .select('id')
           .single();
       final int partidaId = partida['id'];
 
-      // 3. Descobre qual nome digitado é o anfitrião (o usuário logado)
       final nomeLogado =
           (AuthService.usuarioAtual?.nome ?? '').trim().toLowerCase();
       var posAnfitriao = participantes.indexWhere(
         (nome) => nome.trim().toLowerCase() == nomeLogado,
       );
-      if (posAnfitriao == -1) posAnfitriao = 0; // não achou: o primeiro é o anfitrião
+      if (posAnfitriao == -1) posAnfitriao = 0;
 
-      // 4. Troca o nome do anfitrião (ordem 1) pelo nome digitado
       await _supabase
           .from('participante')
           .update({'nome': participantes[posAnfitriao]})
           .eq('partida_id', partidaId)
           .eq('ordem', 1);
 
-      // 5. Insere os OUTROS participantes (ordem 2, 3, 4...)
       final outros = [
         for (var i = 0; i < participantes.length; i++)
           if (i != posAnfitriao) participantes[i],
@@ -112,13 +101,11 @@ class PartidaService {
           {'partida_id': partidaId, 'nome': outros[i], 'ordem': i + 2},
       ]);
 
-      // 6. Inicia a partida (o banco confere se todos foram cadastrados)
       await _supabase
           .from('partida')
           .update({'status': 'EM_ANDAMENTO'})
           .eq('id', partidaId);
 
-      // 7. Busca os ids na ordem do banco (1 = anfitrião, 2, 3... = outros)
       final linhas = await _supabase
           .from('participante')
           .select('id')
@@ -126,8 +113,7 @@ class PartidaService {
           .order('ordem');
       final idsPorOrdem = [for (final l in linhas) l['id'] as int];
 
-      // 8. Coloca os ids na ordem DIGITADA (a mesma do jogo)
-      final idsParticipantes = <int>[];
+      final idsParticipantes = [];
       var proximo = 1;
       for (var i = 0; i < participantes.length; i++) {
         if (i == posAnfitriao) {
@@ -138,12 +124,10 @@ class PartidaService {
         }
       }
 
-      // 9. Grava cada carta jogada
       for (var i = 0; i < rodadas.length; i++) {
         final r = rodadas[i];
-        final participanteId = idsParticipantes[r.indiceJogador];
+        final participanteId = idsParticipantes[r.indiceJogador] as int;
 
-        // 9a. Abre a rodada
         final rodada = await _supabase
             .from('rodada')
             .insert({
@@ -178,7 +162,7 @@ class PartidaService {
             await _supabase.from('pontuacao').insert(lancamentos);
           }
         } else {
-          // Modo 1 jogador por rodada (Quem Sou Eu): comportamento original preservado
+          // Modo 1 jogador por rodada (Quem Sou Eu / Mímica): comportamento original preservado
           await _supabase.from('rodada_participante').insert({
             'rodada_id': rodadaId,
             'participante_id': participanteId,
@@ -194,21 +178,124 @@ class PartidaService {
           }
         }
 
-        // 9d. Fecha a rodada com o resultado
         await _supabase
             .from('rodada')
             .update({'status': 'ENCERRADA', 'resultado': r.resultado})
             .eq('id', rodadaId);
       }
 
-      // 10. Encerra a partida
       await _supabase
           .from('partida')
           .update({'status': 'ENCERRADA'})
           .eq('id', partidaId);
     } catch (e) {
       debugPrint('ERRO SUPABASE: $e');
-      throw ErroApi('Não foi possível salvar a partida.');
+      throw ErroApi('Não foi possível salvar a partida: $e');
+    }
+  }
+
+  static Future<List> buscarHistoricoPartidas() async {
+    try {
+      final usuarioId = _obterUsuarioId();
+      if (usuarioId == null || usuarioId.isEmpty) {
+        return [];
+      }
+
+      final linhas = await _supabase
+          .from('partida')
+          .select('id, limite_rodadas, data_fim, jogo(nome)')
+          .eq('usuario_id', usuarioId)
+          .eq('status', 'ENCERRADA')
+          .order('id', ascending: false);
+
+      final historico = [];
+
+      for (final rawPartida in linhas) {
+        final partida = rawPartida as Map;
+        final partidaId = partida['id'];
+        final jogoMap = partida['jogo'] as Map?;
+        final nomeJogo = (jogoMap?['nome'] ?? 'Jogo').toString();
+
+        final participantesLinhas = await _supabase
+            .from('participante')
+            .select('id, nome, ordem')
+            .eq('partida_id', partidaId)
+            .order('ordem');
+
+        final pontosPorId = {};
+        final nomesParticipantes = [];
+
+        for (final rawP in participantesLinhas) {
+          final p = rawP as Map;
+          final pid = p['id'];
+          final nome = (p['nome'] ?? '').toString();
+          pontosPorId[pid] = 0;
+          nomesParticipantes.add(nome);
+        }
+
+        final rodadasLinhas = await _supabase
+            .from('rodada')
+            .select('id')
+            .eq('partida_id', partidaId);
+
+        final idsRodadas = [
+          for (final rawR in rodadasLinhas) (rawR as Map)['id'],
+        ];
+
+        if (idsRodadas.isNotEmpty) {
+          final pontuacoesLinhas = await _supabase
+              .from('pontuacao')
+              .select('participante_id, pontos')
+              .inFilter('rodada_id', idsRodadas);
+
+          for (final rawPt in pontuacoesLinhas) {
+            final pt = rawPt as Map;
+            final pid = pt['participante_id'];
+            final pts = (pt['pontos'] as int?) ?? 0;
+            if (pontosPorId.containsKey(pid)) {
+              pontosPorId[pid] = (pontosPorId[pid] as int) + pts;
+            }
+          }
+        }
+
+        final ranking = [];
+        for (final rawP in participantesLinhas) {
+          final p = rawP as Map;
+          final pid = p['id'];
+          final nome = (p['nome'] ?? '').toString();
+          ranking.add({
+            'nome': nome,
+            'pontos': (pontosPorId[pid] as int?) ?? 0,
+          });
+        }
+
+        ranking.sort(
+          (a, b) =>
+              ((b as Map)['pontos'] as int).compareTo((a as Map)['pontos'] as int),
+        );
+
+        final maiorPontuacao = ranking.isEmpty
+            ? 0
+            : ((ranking.first as Map)['pontos'] as int);
+        final vencedores = [
+          for (final item in ranking)
+            if (((item as Map)['pontos'] as int) == maiorPontuacao &&
+                maiorPontuacao > 0)
+              (item as Map)['nome'].toString(),
+        ];
+
+        historico.add({
+          'jogo': nomeJogo,
+          'participantes': nomesParticipantes,
+          'vencedores': vencedores,
+          'pontuacaoVencedor': maiorPontuacao,
+        });
+      }
+
+      return historico;
+    } catch (e) {
+      debugPrint('ERRO SUPABASE: $e');
+      throw ErroApi('Não foi possível carregar o histórico: $e');
     }
   }
 }
