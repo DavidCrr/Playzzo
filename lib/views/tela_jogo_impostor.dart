@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
+import 'package:playzzo/models/palavra.dart';
+import 'package:playzzo/models/rodada_jogada.dart';
 import 'package:playzzo/services/partida_service.dart';
 import 'package:playzzo/widgets/playzzo_app_bar.dart';
 import '../models/resultado_jogo.dart';
@@ -61,9 +63,11 @@ class _TelaJogoImpostorState extends State<TelaJogoImpostor> {
   bool _sorteioFinalizado = false;
   int _indiceAnimacaoSorteio = 0;
 
-  // Controle de carregamento do Supabase
+  // Controle de carregamento e persistência no Supabase
   bool _carregando = true;
-  List<String> _palavrasBanco = [];
+  int? _temaId;
+  int? _palavraSecretaId;
+  List<Palavra> _palavrasBanco = [];
 
   // Banco de palavras local por tema (fallback caso offline ou tema sem palavras no banco)
   final Map<String, List<String>> _bancoPalavras = {
@@ -84,9 +88,11 @@ class _TelaJogoImpostorState extends State<TelaJogoImpostor> {
       final temaId = widget.temaId ??
           await PartidaService.buscarTemaId('IMPOSTOR', widget.tema);
       final palavras = await PartidaService.buscarPalavras(temaId);
-      _palavrasBanco = [for (final p in palavras) p.texto];
+      _temaId = temaId;
+      _palavrasBanco = palavras;
     } catch (e) {
       debugPrint('Impostor [Fallback local]: $e');
+      _temaId = null;
       _palavrasBanco = [];
     }
 
@@ -105,10 +111,16 @@ class _TelaJogoImpostorState extends State<TelaJogoImpostor> {
     _indiceImpostor = random.nextInt(listaJogadores.isNotEmpty ? listaJogadores.length : 1);
 
     // 2. Sorteia a palavra secreta (Supabase primeiro; fallback local se vazio)
-    final palavrasDoTema = _palavrasBanco.isNotEmpty
-        ? _palavrasBanco
-        : (_bancoPalavras[widget.tema] ?? _bancoPalavras['Cenários e Lugares']!);
-    _palavraSecreta = palavrasDoTema[random.nextInt(palavrasDoTema.length)];
+    if (_palavrasBanco.isNotEmpty) {
+      final sorteada = _palavrasBanco[random.nextInt(_palavrasBanco.length)];
+      _palavraSecreta = sorteada.texto;
+      _palavraSecretaId = sorteada.id;
+    } else {
+      final palavrasDoTema =
+          _bancoPalavras[widget.tema] ?? _bancoPalavras['Cenários e Lugares']!;
+      _palavraSecreta = palavrasDoTema[random.nextInt(palavrasDoTema.length)];
+      _palavraSecretaId = null;
+    }
 
     // 3. Sorteia quem começa as pistas (nunca o impostor)
     final candidatos = List.generate(listaJogadores.length, (i) => i)
@@ -183,6 +195,9 @@ class _TelaJogoImpostorState extends State<TelaJogoImpostor> {
       }
     }
 
+    // Persiste a partida nas 5 tabelas reais do Supabase sem travar a tela
+    _salvarPartidaNoBanco(acertaramOImpostor);
+
     // Navega para a Tela de Ranking reutilizável
     Navigator.pushReplacement(
       context,
@@ -214,6 +229,45 @@ class _TelaJogoImpostorState extends State<TelaJogoImpostor> {
         ),
       ),
     );
+  }
+
+  /// Grava a partida do Impostor no Supabase (partida, participante, rodada, rodada_participante e pontuacao)
+  Future<void> _salvarPartidaNoBanco(bool acertaramOImpostor) async {
+    if (_temaId == null || _palavraSecretaId == null) return;
+
+    final mensageiro = ScaffoldMessenger.of(context);
+    final pontosPorJogador = <int, int>{
+      for (int i = 0; i < widget.participantes.length; i++)
+        i: i == _indiceImpostor
+            ? (acertaramOImpostor ? 0 : 300)
+            : (acertaramOImpostor ? 150 : 50),
+    };
+
+    try {
+      await PartidaService.salvarPartida(
+        codigoJogo: 'IMPOSTOR',
+        temaId: _temaId!,
+        participantes: widget.participantes,
+        limiteRodadas: widget.rodadas,
+        rodadas: [
+          RodadaJogada(
+            palavraId: _palavraSecretaId!,
+            indiceJogador: _indiceImpostor,
+            resultado: acertaramOImpostor ? 'ACERTOU' : 'TEMPO_ESGOTADO',
+            pontos: acertaramOImpostor ? 0 : 300,
+            pontosPorJogador: pontosPorJogador,
+            motivo: acertaramOImpostor
+                ? 'Mesa descobriu o impostor'
+                : 'Impostor enganou a mesa',
+          ),
+        ],
+      );
+      mensageiro.showSnackBar(
+        const SnackBar(content: Text('Partida salva no histórico!')),
+      );
+    } catch (e) {
+      debugPrint('Impostor [Aviso ao salvar]: $e');
+    }
   }
 
   @override
