@@ -24,11 +24,16 @@ class AuthService {
       if (msg.contains('already registered')) {
         return ErroApi('Este e-mail já está cadastrado.');
       }
-      if (msg.contains('password should be')) {
-        return ErroApi('Senha fraca: use no mínimo 8 caracteres.');
-      }
+      // Precisa vir ANTES da regra de tamanho: a mensagem do Supabase
+      // "New password should be different from the old password" também
+      // contém "password should be" e era traduzida errado como "mínimo 8".
       if (msg.contains('different from the old')) {
         return ErroApi('A nova senha deve ser diferente da atual.');
+      }
+      if (msg.contains('password should be at least')) {
+        // Usa o mínimo que o próprio Supabase informou (ex.: "at least 10 characters")
+        final minimo = RegExp(r'\d+').firstMatch(msg)?.group(0) ?? '8';
+        return ErroApi('Senha fraca: use no mínimo $minimo caracteres.');
       }
       if (msg.contains('email not confirmed')) {
         return ErroApi('Confirme seu e-mail antes de entrar.');
